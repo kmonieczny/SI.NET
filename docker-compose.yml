@@ -40,6 +40,26 @@ services:
       ME_CONFIG_BASICAUTH_USERNAME: admin
       ME_CONFIG_BASICAUTH_PASSWORD: admin
 
+  webapi:
+    build:
+      context: ./WebApi
+      dockerfile: WebApi/Dockerfile
+    container_name: webapi
+    restart: always
+    depends_on:
+      - mongodb
+      - mosquitto
+    ports:
+      - "8080:8080"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_URLS=http://+:8080
+      - Mqtt__Server=mosquitto
+      - Mqtt__Port=1883
+      - Mqtt__ClientId=WebApi-MQTT-Client-Docker
+      - MongoDB__ConnectionString=mongodb://admin:secret@mongodb:27017/?authSource=admin
+      - MongoDB__DatabaseName=mydb
+
 volumes:
   mongo_data:
   mosquitto_data:

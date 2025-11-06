@@ -1,0 +1,202 @@
+using Microsoft.Extensions.Options;
+using MQTTnet;
+using MQTTnet.Client;
+using MQTTnet.Protocol;
+using System.Text;
+using WebApi.Models;
+
+namespace WebApi.Services;
+
+public class MqttListenerService : BackgroundService
+{
+    private readonly ILogger<MqttListenerService> _logger;
+    private readonly MqttOptions _mqttOptions;
+    private readonly MongoDbService _mongoDbService;
+    private IMqttClient? _mqttClient;
+    private readonly MqttFactory _mqttFactory;
+
+    public MqttListenerService(
+        IOptions<MqttOptions> mqttOptions,
+        MongoDbService mongoDbService,
+        ILogger<MqttListenerService> logger)
+    {
+        _logger = logger;
+        _mqttOptions = mqttOptions.Value;
+        _mongoDbService = mongoDbService;
+        _mqttFactory = new MqttFactory();
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        _logger.LogInformation("Inicjalizacja MQTT Listener Service...");
+
+        var clientOptions = new MqttClientOptionsBuilder()
+            .WithTcpServer(_mqttOptions.Server, _mqttOptions.Port)
+            .WithClientId(_mqttOptions.ClientId)
+            .WithCleanSession()
+            .Build();
+
+        _mqttClient = _mqttFactory.CreateMqttClient();
+
+        _mqttClient.ConnectedAsync += OnConnectedAsync;
+        _mqttClient.DisconnectedAsync += OnDisconnectedAsync;
+        _mqttClient.ApplicationMessageReceivedAsync += OnMessageReceivedAsync;
+
+        await ConnectWithRetryAsync(clientOptions, stoppingToken);
+
+        if (_mqttClient.IsConnected && _mqttOptions.Topics.Length > 0)
+        {
+            await SubscribeToTopicsAsync(stoppingToken);
+        }
+
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            if (!_mqttClient.IsConnected)
+            {
+                _logger.LogWarning("Brak połączenia z brokerem MQTT. Próba ponownego połączenia...");
+                await ConnectWithRetryAsync(clientOptions, stoppingToken);
+                if (_mqttClient.IsConnected)
+                {
+                    await SubscribeToTopicsAsync(stoppingToken);
+                }
+            }
+
+            await Task.Delay(TimeSpan.FromSeconds(30), stoppingToken);
+        }
+
+        if (_mqttClient.IsConnected)
+        {
+            await _mqttClient.DisconnectAsync(new MqttClientDisconnectOptions(), stoppingToken);
+        }
+    }
+
+    private async Task ConnectWithRetryAsync(MqttClientOptions options, CancellationToken cancellationToken, int maxRetries = 5)
+    {
+        int retryCount = 0;
+        while (retryCount < maxRetries && !cancellationToken.IsCancellationRequested)
+        {
+            try
+            {
+                if (_mqttClient != null)
+                {
+                    await _mqttClient.ConnectAsync(options, cancellationToken);
+                    _logger.LogInformation("Połączono z brokerem MQTT: {Server}:{Port}", 
+                        _mqttOptions.Server, _mqttOptions.Port);
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                retryCount++;
+                _logger.LogWarning(ex, "Błąd połączenia z brokerem MQTT (próba {Retry}/{MaxRetries})", 
+                    retryCount, maxRetries);
+                
+                if (retryCount < maxRetries)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken);
+                }
+            }
+        }
+
+        if (!cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogError("Nie udało się połączyć z brokerem MQTT po {MaxRetries} próbach", maxRetries);
+        }
+    }
+
+    private async Task SubscribeToTopicsAsync(CancellationToken cancellationToken)
+    {
+        if (_mqttClient == null || !_mqttClient.IsConnected)
+            return;
+
+        var subscribeOptions = _mqttFactory.CreateSubscribeOptionsBuilder();
+
+        foreach (var topic in _mqttOptions.Topics)
+        {
+            subscribeOptions.WithTopicFilter(f =>
+            {
+                f.WithTopic(topic);
+                f.WithQualityOfServiceLevel(MQTTnet.Protocol.MqttQualityOfServiceLevel.AtLeastOnce);
+            });
+            _logger.LogInformation("Subskrypcja do tematu: {Topic}", topic);
+        }
+
+        if (_mqttOptions.Topics.Length > 0)
+        {
+            await _mqttClient.SubscribeAsync(subscribeOptions.Build(), cancellationToken);
+            _logger.LogInformation("Subskrypcja zakończona. Nasłuchiwanie wiadomości...");
+        }
+    }
+
+    private Task OnConnectedAsync(MqttClientConnectedEventArgs args)
+    {
+        _logger.LogInformation("Połączono z brokerem MQTT");
+        return Task.CompletedTask;
+    }
+
+    private Task OnDisconnectedAsync(MqttClientDisconnectedEventArgs args)
+    {
+        _logger.LogWarning("Rozłączono z brokerem MQTT. Przyczyna: {Reason}", args.Reason);
+        return Task.CompletedTask;
+    }
+
+    private async Task OnMessageReceivedAsync(MqttApplicationMessageReceivedEventArgs args)
+    {
+        try
+        {
+            var topic = args.ApplicationMessage.Topic;
+            var payload = Encoding.UTF8.GetString(args.ApplicationMessage.PayloadSegment);
+
+            _logger.LogInformation("Otrzymano wiadomość z tematu: {Topic}, Payload: {Payload}", topic, payload);
+
+            var sensorData = new SensorData
+            {
+                Topic = topic,
+                Payload = payload,
+                ReceivedAt = DateTime.UtcNow
+            };
+
+            await ProcessAndSaveDataAsync(sensorData);
+
+            await args.AcknowledgeAsync(CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Błąd podczas przetwarzania wiadomości MQTT");
+        }
+    }
+
+    private async Task ProcessAndSaveDataAsync(SensorData sensorData)
+    {
+        try
+        {
+            await _mongoDbService.SaveSensorDataAsync(sensorData);
+            
+            _logger.LogInformation("Przetworzono i zapisano dane z tematu: {Topic}", sensorData.Topic);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Błąd podczas przetwarzania i zapisywania danych z tematu: {Topic}", 
+                sensorData.Topic);
+        }
+    }
+
+    public override async Task StopAsync(CancellationToken cancellationToken)
+    {
+        _logger.LogInformation("Zatrzymywanie MQTT Listener Service...");
+
+        if (_mqttClient != null && _mqttClient.IsConnected)
+        {
+            await _mqttClient.DisconnectAsync(new MqttClientDisconnectOptions(), cancellationToken);
+        }
+
+        await base.StopAsync(cancellationToken);
+    }
+
+    public override void Dispose()
+    {
+        _mqttClient?.Dispose();
+        base.Dispose();
+    }
+}
+
