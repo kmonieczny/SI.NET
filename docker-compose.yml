@@ -59,6 +59,7 @@ services:
       - Mqtt__ClientId=WebApi-MQTT-Client-Docker
       - MongoDB__ConnectionString=mongodb://admin:secret@mongodb:27017/?authSource=admin
       - MongoDB__DatabaseName=mydb
+  
 volumes:
   mongo_data:
   mosquitto_data:
