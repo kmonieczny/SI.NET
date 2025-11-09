@@ -173,11 +173,41 @@ public class MqttListenerService : BackgroundService
             await _mongoDbService.SaveSensorDataAsync(sensorData);
             
             _logger.LogInformation("Przetworzono i zapisano dane z tematu: {Topic}", sensorData.Topic);
+            
+            await PublishToClientTopicAsync(sensorData);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Błąd podczas przetwarzania i zapisywania danych z tematu: {Topic}", 
                 sensorData.Topic);
+        }
+    }
+
+    private async Task PublishToClientTopicAsync(SensorData sensorData)
+    {
+        try
+        {
+            if (_mqttClient == null || !_mqttClient.IsConnected)
+            {
+                _logger.LogWarning("Nie można opublikować danych - brak połączenia z brokerem MQTT");
+                return;
+            }
+
+            const string clientTopic = "sensors/client";
+            var message = new MqttApplicationMessageBuilder()
+                .WithTopic(clientTopic)
+                .WithPayload(sensorData.Payload)
+                .WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce)
+                .WithRetainFlag(false)
+                .Build();
+
+            await _mqttClient.PublishAsync(message, CancellationToken.None);
+            
+            _logger.LogInformation("Opublikowano dane na temat: {Topic}", clientTopic);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Błąd podczas publikowania danych na temat sensors/client");
         }
     }
 
