@@ -60,6 +60,19 @@ services:
       - MongoDB__ConnectionString=mongodb://admin:secret@mongodb:27017/?authSource=admin
       - MongoDB__DatabaseName=mydb
   
+  mqtt-generator:
+    build:
+      context: ./generator
+      dockerfile: Dockerfile
+    container_name: generator
+    restart: always
+    depends_on:
+      - mosquitto
+    environment:
+      - MQTT_BROKER=mosquitto
+      - MQTT_PORT=1883
+
+
 volumes:
   mongo_data:
   mosquitto_data:

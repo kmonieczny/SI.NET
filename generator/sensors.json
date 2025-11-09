@@ -1,0 +1,21 @@
+[
+  {"sensor_id":"CPU-01","sensor_type":"cpu_usage","unit":"%","min":0,"max":100,"rate_per_minute":10,"jitter_pct":0.05},
+  {"sensor_id":"CPU-02","sensor_type":"cpu_usage","unit":"%","min":0,"max":100,"rate_per_minute":6,"jitter_pct":0.05},
+  {"sensor_id":"CPU-03","sensor_type":"cpu_usage","unit":"%","min":0,"max":100,"rate_per_minute":15,"jitter_pct":0.05},
+  {"sensor_id":"CPU-04","sensor_type":"cpu_usage","unit":"%","min":0,"max":100,"rate_per_minute":30,"jitter_pct":0.05},
+
+  {"sensor_id":"CTP-01","sensor_type":"cpu_temp","unit":"°C","min":35,"max":85,"rate_per_minute":10,"jitter_pct":0.05},
+  {"sensor_id":"CTP-02","sensor_type":"cpu_temp","unit":"°C","min":35,"max":90,"rate_per_minute":6,"jitter_pct":0.05},
+  {"sensor_id":"CTP-03","sensor_type":"cpu_temp","unit":"°C","min":30,"max":95,"rate_per_minute":15,"jitter_pct":0.05},
+  {"sensor_id":"CTP-04","sensor_type":"cpu_temp","unit":"°C","min":30,"max":95,"rate_per_minute":30,"jitter_pct":0.05},
+
+  {"sensor_id":"GPU-01","sensor_type":"gpu_usage","unit":"%","min":0,"max":100,"rate_per_minute":8,"jitter_pct":0.05},
+  {"sensor_id":"GPU-02","sensor_type":"gpu_usage","unit":"%","min":0,"max":100,"rate_per_minute":12,"jitter_pct":0.05},
+  {"sensor_id":"GPU-03","sensor_type":"gpu_usage","unit":"%","min":0,"max":100,"rate_per_minute":20,"jitter_pct":0.05},
+  {"sensor_id":"GPU-04","sensor_type":"gpu_usage","unit":"%","min":0,"max":100,"rate_per_minute":30,"jitter_pct":0.05},
+
+  {"sensor_id":"GTP-01","sensor_type":"gpu_temp","unit":"°C","min":30,"max":95,"rate_per_minute":8,"jitter_pct":0.05},
+  {"sensor_id":"GTP-02","sensor_type":"gpu_temp","unit":"°C","min":30,"max":95,"rate_per_minute":12,"jitter_pct":0.05},
+  {"sensor_id":"GTP-03","sensor_type":"gpu_temp","unit":"°C","min":30,"max":95,"rate_per_minute":20,"jitter_pct":0.05},
+  {"sensor_id":"GTP-04","sensor_type":"gpu_temp","unit":"°C","min":30,"max":95,"rate_per_minute":30,"jitter_pct":0.05}
+]
