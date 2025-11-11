@@ -3,6 +3,7 @@ using MQTTnet;
 using MQTTnet.Client;
 using MQTTnet.Protocol;
 using System.Text;
+using System.Text.Json;
 using WebApi.Models;
 
 namespace WebApi.Services;
@@ -12,17 +13,20 @@ public class MqttListenerService : BackgroundService
     private readonly ILogger<MqttListenerService> _logger;
     private readonly MqttOptions _mqttOptions;
     private readonly MongoDbService _mongoDbService;
+    private readonly BlockchainService _blockchainService;
     private IMqttClient? _mqttClient;
     private readonly MqttFactory _mqttFactory;
 
     public MqttListenerService(
         IOptions<MqttOptions> mqttOptions,
         MongoDbService mongoDbService,
+        BlockchainService blockchainService,
         ILogger<MqttListenerService> logger)
     {
         _logger = logger;
         _mqttOptions = mqttOptions.Value;
         _mongoDbService = mongoDbService;
+        _blockchainService = blockchainService;
         _mqttFactory = new MqttFactory();
     }
 
@@ -149,6 +153,17 @@ public class MqttListenerService : BackgroundService
 
             _logger.LogInformation("Otrzymano wiadomość z tematu: {Topic}, Payload: {Payload}", topic, payload);
 
+            // Parse JSON payload
+            using var doc = JsonDocument.Parse(payload);
+            var root = doc.RootElement;
+
+            // Extract sensorAddress (if present)
+            string? sensorAddress = null;
+            if (root.TryGetProperty("sensorAddress", out var addrProp))
+            {
+                sensorAddress = addrProp.GetString();
+            }
+
             var sensorData = new SensorData
             {
                 Topic = topic,
@@ -158,13 +173,26 @@ public class MqttListenerService : BackgroundService
 
             await ProcessAndSaveDataAsync(sensorData);
 
+            // Acknowledge message after saving
             await args.AcknowledgeAsync(CancellationToken.None);
+
+            // Reward the sensor if an address was found
+            if (!string.IsNullOrEmpty(sensorAddress))
+            {
+                await _blockchainService.RewardSensorAsync(sensorAddress, 0.01m);
+                _logger.LogInformation("Rewarded sensor {SensorAddress} with 0.01 STK", sensorAddress);
+            }
+            else
+            {
+                _logger.LogWarning("sensorAddress not found in payload: {Payload}", payload);
+            }
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Błąd podczas przetwarzania wiadomości MQTT");
         }
     }
+
 
     private async Task ProcessAndSaveDataAsync(SensorData sensorData)
     {

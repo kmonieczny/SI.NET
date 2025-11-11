@@ -8,6 +8,8 @@ import sys
 import time
 from datetime import datetime, timezone
 from typing import List, Dict, Any
+from eth_account import Account
+
 
 import paho.mqtt.client as mqtt
 
@@ -23,11 +25,14 @@ DEFAULT_SENSOR_TYPES = [
 def make_default_sensors(group_count=4, instances_per_group=4) -> List[Dict[str,Any]]:
     sensors = []
     idx = 1
+    
     for g in range(group_count):
         st = DEFAULT_SENSOR_TYPES[g % len(DEFAULT_SENSOR_TYPES)]
         for i in range(instances_per_group):
             sensor_id = f"{st['type'][:3].upper()}-{idx:02d}"
             rate = random.choice([6, 10, 15, 30])
+            # Generate a unique Ethereum address
+            eth_address = Account.create().address
             sensors.append({
                 "sensor_id": sensor_id,
                 "sensor_type": st["type"],
@@ -35,7 +40,8 @@ def make_default_sensors(group_count=4, instances_per_group=4) -> List[Dict[str,
                 "min": st["min"],
                 "max": st["max"],
                 "rate_per_minute": rate,
-                "jitter_pct": 0.05
+                "jitter_pct": 0.05,
+                "eth_address": eth_address
             })
             idx += 1
     return sensors
@@ -93,7 +99,8 @@ class SensorSimulator:
             "value": value,
             "unit": sensor.get("unit", ""),
             "timestamp": datetime.now(timezone.utc).isoformat(),
-            "seq": self.seq
+            "seq": self.seq,
+            "sensorAddress": sensor["eth_address"]
         }
 
     async def run_sensor_loop(self, sensor: Dict[str,Any], stop_event: asyncio.Event):
