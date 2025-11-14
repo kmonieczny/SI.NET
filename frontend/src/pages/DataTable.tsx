@@ -1,17 +1,14 @@
 import { useState, useMemo, useEffect } from 'react';
-import { SensorReading, SensorType, SENSOR_CONFIG } from '@/types/sensor';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Download, ArrowUpDown } from 'lucide-react';
-import { format as formatDate } from 'date-fns';
-import { pl } from 'date-fns/locale';
+import { SensorReading, SensorType, SENSOR_CONFIG } from '@/types/sensor';
 
-type SortField = 'timestamp' | 'sensorType' | 'value';
+type SortField = 'timestamp' | 'value';
 type SortOrder = 'asc' | 'desc';
 
-// Struktury danych zgodne z backendem
 interface RawApiReading {
   id: string;
   topic: string;
@@ -35,14 +32,18 @@ const DataTable = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [isError, setIsError] = useState(false);
 
-  const [filterType, setFilterType] = useState('all');
-  const [filterInstance, setFilterInstance] = useState('all');
+  // typ i instancja z opcją "all"
+  const [filterType, setFilterType] = useState<'all' | SensorType>('all');
+  const [filterInstance, setFilterInstance] = useState<string>('all');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [sortField, setSortField] = useState<SortField>('timestamp');
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
 
-  // Pobranie danych z API
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
+
+  // Ładowanie danych
   useEffect(() => {
     const API_BASE_URL = import.meta.env.VITE_API_URL || '';
     const API_URL = `${API_BASE_URL}/api/SensorData`;
@@ -87,12 +88,39 @@ const DataTable = () => {
     fetchData();
   }, []);
 
-  // Filtrowanie i sortowanie
+  // reset strony przy zmianie filtrów / sortowania / pageSize
+  useEffect(() => {
+    setPage(1);
+  }, [filterType, filterInstance, dateFrom, dateTo, sortField, sortOrder, pageSize]);
+
+  // 🔹 LISTA DOSTĘPNYCH INSTANCJI DLA WYBRANEGO TYPU
+  const availableInstances = useMemo(() => {
+    const source =
+      filterType === 'all'
+        ? data
+        : data.filter((r) => r.sensorType === filterType);
+
+    const instances = new Set(source.map((r) => r.sensorInstance));
+    return Array.from(instances).sort();
+  }, [data, filterType]);
+
+  // jeśli zmiana typu powoduje, że wybrana instancja jest niepoprawna → reset do "all"
+  useEffect(() => {
+    if (filterInstance !== 'all' && !availableInstances.includes(filterInstance)) {
+      setFilterInstance('all');
+    }
+  }, [availableInstances, filterInstance]);
+
+  // Filtrowanie + sortowanie
   const filteredData = useMemo(() => {
     let result = [...data];
 
-    if (filterType !== 'all') result = result.filter((r) => r.sensorType === filterType);
-    if (filterInstance !== 'all') result = result.filter((r) => r.sensorInstance === filterInstance);
+    if (filterType !== 'all') {
+      result = result.filter((r) => r.sensorType === filterType);
+    }
+    if (filterInstance !== 'all') {
+      result = result.filter((r) => r.sensorInstance === filterInstance);
+    }
 
     if (dateFrom) {
       const fromDate = new Date(dateFrom);
@@ -107,20 +135,38 @@ const DataTable = () => {
     result.sort((a, b) => {
       let aVal: any = a[sortField];
       let bVal: any = b[sortField];
+
       if (sortField === 'timestamp') {
         aVal = a.timestamp.getTime();
         bVal = b.timestamp.getTime();
       }
-      return sortOrder === 'asc' ? (aVal > bVal ? 1 : -1) : (aVal < bVal ? 1 : -1);
+
+      return sortOrder === 'asc'
+        ? aVal > bVal
+          ? 1
+          : -1
+        : aVal < bVal
+        ? 1
+        : -1;
     });
 
     return result;
   }, [data, filterType, filterInstance, dateFrom, dateTo, sortField, sortOrder]);
 
-  const uniqueInstances = useMemo(() => {
-    const instances = new Set(data.map((r) => r.sensorInstance));
-    return Array.from(instances).sort();
-  }, [data]);
+  const totalRecords = filteredData.length;
+  const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize));
+
+  useEffect(() => {
+    if (page > totalPages) {
+      setPage(totalPages);
+    }
+  }, [page, totalPages]);
+
+  const paginatedData = useMemo(() => {
+    const start = (page - 1) * pageSize;
+    const end = start + pageSize;
+    return filteredData.slice(start, end);
+  }, [filteredData, page, pageSize]);
 
   const handleSort = (field: SortField) => {
     if (sortField === field) setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
@@ -128,6 +174,17 @@ const DataTable = () => {
       setSortField(field);
       setSortOrder('desc');
     }
+  };
+
+  const formatDate = (date: Date) => {
+    return date.toLocaleString('pl-PL', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
   };
 
   const exportData = (format: 'csv' | 'json') => {
@@ -139,7 +196,7 @@ const DataTable = () => {
         r.sensorInstance,
         r.value,
         r.unit,
-        formatDate(r.timestamp, 'yyyy-MM-dd HH:mm:ss'),
+        formatDate(r.timestamp),
       ]);
       const csv = [headers, ...rows].map((row) => row.join(',')).join('\n');
       const blob = new Blob([csv], { type: 'text/csv' });
@@ -159,7 +216,6 @@ const DataTable = () => {
     }
   };
 
-  // Stany ładowania i błędu
   if (isLoading)
     return (
       <div className="text-center py-12">
@@ -177,9 +233,8 @@ const DataTable = () => {
       </div>
     );
 
-  // Widok główny
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 p-6">
       <div>
         <h1 className="text-4xl font-bold mb-2">Dane Pomiarowe</h1>
         <p className="text-muted-foreground">Przeglądaj, filtruj i eksportuj dane z czujników</p>
@@ -192,7 +247,10 @@ const DataTable = () => {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
           <div>
             <label className="text-sm font-medium mb-2 block">Typ sensora</label>
-            <Select value={filterType} onValueChange={setFilterType}>
+            <Select
+              value={filterType}
+              onValueChange={(value) => setFilterType(value as 'all' | SensorType)}
+            >
               <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
@@ -209,13 +267,16 @@ const DataTable = () => {
 
           <div>
             <label className="text-sm font-medium mb-2 block">Instancja</label>
-            <Select value={filterInstance} onValueChange={setFilterInstance}>
+            <Select
+              value={filterInstance}
+              onValueChange={(value) => setFilterInstance(value)}
+            >
               <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Wszystkie</SelectItem>
-                {uniqueInstances.map((instance) => (
+                {availableInstances.map((instance) => (
                   <SelectItem key={instance} value={instance}>
                     {instance}
                   </SelectItem>
@@ -249,30 +310,76 @@ const DataTable = () => {
 
       {/* Tabela */}
       <div className="bg-card border border-border rounded-lg overflow-hidden">
-        <div className="p-4 border-b border-border flex items-center justify-between">
-          <p className="text-sm text-muted-foreground">
-            Wyświetlono {filteredData.length} z {data.length} rekordów
-          </p>
+        <div className="p-4 border-b border-border space-y-2">
+          <div className="flex items-center gap-4">
+            <p className="text-sm text-muted-foreground">
+              Wyświetlono {paginatedData.length} z {filteredData.length} przefiltrowanych rekordów (łącznie {data.length}) — strona {page} z {totalPages}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-4">
+            <div className="flex items-center gap-2">
+              <span className="text-sm text-muted-foreground">Na stronę:</span>
+              <Select
+                value={pageSize.toString()}
+                onValueChange={(value) => setPageSize(Number(value))}
+              >
+                <SelectTrigger className="w-[80px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="25">25</SelectItem>
+                  <SelectItem value="50">50</SelectItem>
+                  <SelectItem value="100">100</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="ml-auto flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                disabled={page === 1}
+              >
+                Poprzednia
+              </Button>
+              <span className="text-sm">
+                Strona {page} z {totalPages}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                disabled={page === totalPages}
+              >
+                Następna
+              </Button>
+            </div>
+          </div>
         </div>
 
         <div className="overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="cursor-pointer hover:bg-muted/50" onClick={() => handleSort('sensorType')}>
-                  <div className="flex items-center gap-2">
-                    Typ sensora
-                    <ArrowUpDown className="w-4 h-4" />
-                  </div>
+                <TableHead className="after:content-none">
+                  Typ sensora
                 </TableHead>
                 <TableHead>Instancja</TableHead>
-                <TableHead className="cursor-pointer hover:bg-muted/50" onClick={() => handleSort('value')}>
+                <TableHead
+                  className="cursor-pointer hover:bg-muted/50"
+                  onClick={() => handleSort('value')}
+                >
                   <div className="flex items-center gap-2">
                     Wartość
                     <ArrowUpDown className="w-4 h-4" />
                   </div>
                 </TableHead>
-                <TableHead className="cursor-pointer hover:bg-muted/50" onClick={() => handleSort('timestamp')}>
+                <TableHead
+                  className="cursor-pointer hover:bg-muted/50"
+                  onClick={() => handleSort('timestamp')}
+                >
                   <div className="flex items-center gap-2">
                     Data i czas
                     <ArrowUpDown className="w-4 h-4" />
@@ -281,7 +388,7 @@ const DataTable = () => {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredData.slice(0, 100).map((reading) => (
+              {paginatedData.map((reading) => (
                 <TableRow key={reading.id}>
                   <TableCell className="font-medium">
                     {SENSOR_CONFIG[reading.sensorType]?.name ?? reading.sensorType}
@@ -290,11 +397,16 @@ const DataTable = () => {
                   <TableCell>
                     {reading.value.toFixed(2)} {reading.unit}
                   </TableCell>
-                  <TableCell>
-                    {formatDate(reading.timestamp, 'dd.MM.yyyy HH:mm:ss', { locale: pl })}
-                  </TableCell>
+                  <TableCell>{formatDate(reading.timestamp)}</TableCell>
                 </TableRow>
               ))}
+              {paginatedData.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={4} className="text-center text-muted-foreground py-8">
+                    Brak danych do wyświetlenia dla wybranych filtrów.
+                  </TableCell>
+                </TableRow>
+              )}
             </TableBody>
           </Table>
         </div>

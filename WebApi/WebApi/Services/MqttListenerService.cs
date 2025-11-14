@@ -3,6 +3,7 @@ using MQTTnet;
 using MQTTnet.Client;
 using MQTTnet.Protocol;
 using System.Text;
+using System.Text.Json;
 using WebApi.Models;
 
 namespace WebApi.Services;
@@ -182,34 +183,41 @@ public class MqttListenerService : BackgroundService
                 sensorData.Topic);
         }
     }
-
-    private async Task PublishToClientTopicAsync(SensorData sensorData)
+private async Task PublishToClientTopicAsync(SensorData sensorData)
+{
+    try
     {
-        try
+        if (_mqttClient == null || !_mqttClient.IsConnected)
         {
-            if (_mqttClient == null || !_mqttClient.IsConnected)
-            {
-                _logger.LogWarning("Nie można opublikować danych - brak połączenia z brokerem MQTT");
-                return;
-            }
-
-            const string clientTopic = "sensors/client";
-            var message = new MqttApplicationMessageBuilder()
-                .WithTopic(clientTopic)
-                .WithPayload(sensorData.Payload)
-                .WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce)
-                .WithRetainFlag(false)
-                .Build();
-
-            await _mqttClient.PublishAsync(message, CancellationToken.None);
-            
-            _logger.LogInformation("Opublikowano dane na temat: {Topic}", clientTopic);
+            _logger.LogWarning("Nie można opublikować danych - brak połączenia z brokerem MQTT");
+            return;
         }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Błąd podczas publikowania danych na temat sensors/client");
-        }
+
+        using var doc = JsonDocument.Parse(sensorData.Payload);
+        var root = doc.RootElement;
+
+        var sensorId = root.GetProperty("sensorId").GetString();
+        var type = root.GetProperty("type").GetString();
+
+        var clientTopic = $"sensors/client/{type}/{sensorId}";
+
+        var message = new MqttApplicationMessageBuilder()
+            .WithTopic(clientTopic)
+            .WithPayload(sensorData.Payload)
+            .WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce)
+            .WithRetainFlag(true) 
+            .Build();
+
+        await _mqttClient.PublishAsync(message, CancellationToken.None);
+
+        _logger.LogInformation("Opublikowano dane na temat: {Topic}", clientTopic);
     }
+    catch (Exception ex)
+    {
+        _logger.LogError(ex, "Błąd podczas publikowania danych na temat sensors/client/*");
+    }
+}
+
 
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
