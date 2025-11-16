@@ -4,7 +4,9 @@ import { SensorType, SENSOR_CONFIG, SensorReading } from '@/types/sensor';
 import mqtt from 'mqtt'; 
 
 interface IncomingReading {
-    sensorId: string; 
+    id: string | null;
+    topic: string;
+    sensorId: string;
     type: string;
     value: number;
     unit: string;
@@ -20,16 +22,26 @@ interface SensorStats {
 
 type RecentReadingsMap = Record<SensorType, SensorReading[]>;
 
-const mapIncomingToSensorReading = (data: IncomingReading): SensorReading => {
+const mapIncomingToSensorReading = (data: IncomingReading): SensorReading | null => {
+    if (!data.id || !data.timestamp) {
+        return null;
+    }
+    
     const sensorType = data.type as SensorType;
-    const unit = SENSOR_CONFIG[sensorType]?.unit || data.unit; 
+    const unit = SENSOR_CONFIG[sensorType]?.unit || data.unit;
+    const timestamp = new Date(data.timestamp);
+    
+    if (isNaN(timestamp.getTime())) {
+        return null;
+    }
+    
     return {
-        id: data.sensorId + '-' + data.seq,
+        id: data.id,
         sensorType: sensorType,
-        sensorInstance: data.sensorId,
+        sensorInstance: data.sensorId || '',
         value: data.value,
         unit: unit,
-        timestamp: new Date(data.timestamp),
+        timestamp: timestamp,
     };
 };
 
@@ -55,6 +67,10 @@ const Dashboard = () => {
             try {
                 const rawData: IncomingReading = JSON.parse(message.toString());
                 const newReading = mapIncomingToSensorReading(rawData);
+                if (!newReading) {
+                    console.warn('Odrzucono niepoprawne dane MQTT:', rawData);
+                    return;
+                }
                 setRecentReadings(prevReadings => {
                     const type = newReading.sensorType;
                     const existingReadings = prevReadings[type] || [];
