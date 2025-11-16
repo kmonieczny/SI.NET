@@ -1,126 +1,42 @@
 import { useState, useMemo, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Download, ArrowUpDown } from 'lucide-react';
-import { SensorReading, SensorType, SENSOR_CONFIG } from '@/types/sensor';
+import { SENSOR_CONFIG } from '@/types/sensor';
+import { useDataFilters } from '@/hooks/use-dataFilters';
+import { DataFilters } from '@/components/DataFilters';
 
 type SortField = 'timestamp' | 'value';
-type SortOrder = 'asc' | 'desc';
-
-interface ApiSensorReading {
-  id: string | null;
-  topic: string;
-  sensorId: string;
-  type: string;
-  value: number;
-  unit: string;
-  timestamp: string;
-  seq: number;
-}
 
 const DataTable = () => {
-  const [data, setData] = useState<SensorReading[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isError, setIsError] = useState(false);
-
-  // typ i instancja z opcją "all"
-  const [filterType, setFilterType] = useState<'all' | SensorType>('all');
-  const [filterInstance, setFilterInstance] = useState<string>('all');
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
-  const [sortField, setSortField] = useState<SortField>('timestamp');
-  const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
+  const {
+    data,
+    isLoading,
+    isError,
+    filterType,
+    setFilterType,
+    filterInstance,
+    setFilterInstance,
+    dateFrom,
+    setDateFrom,
+    dateTo,
+    setDateTo,
+    sortField,
+    setSortField,
+    sortOrder,
+    setSortOrder,
+  } = useDataFilters();
 
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
 
-  // Ładowanie danych
-  useEffect(() => {
-    const API_BASE_URL = import.meta.env.VITE_API_URL || '';
-    
-    const fetchData = async () => {
-      setIsLoading(true);
-      setIsError(false);
-      try {
-        const params = new URLSearchParams();
-        if (filterType !== 'all') {
-          params.append('type', filterType);
-        }
-        if (filterInstance !== 'all') {
-          params.append('sensorId', filterInstance);
-        }
-        if (dateFrom) {
-          params.append('dateFrom', dateFrom);
-        }
-        if (dateTo) {
-          params.append('dateTo', dateTo);
-        }
-        if (sortField) {
-          params.append('sortField', sortField);
-        }
-        if (sortOrder) {
-          params.append('sortOrder', sortOrder);
-        }
-
-        const API_URL = `${API_BASE_URL}/api/SensorData/filtered?${params.toString()}`;
-        const response = await fetch(API_URL);
-        if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
-
-        const rawData: ApiSensorReading[] = await response.json();
-
-        const formattedData: SensorReading[] = rawData
-          .filter((raw) => raw.id && raw.timestamp)
-          .map((raw) => ({
-            id: raw.id || '',
-            sensorType: raw.type as SensorType,
-            sensorInstance: raw.sensorId || '',
-            value: raw.value,
-            unit: raw.unit || '',
-            timestamp: new Date(raw.timestamp),
-          }))
-          .filter((reading) => !isNaN(reading.timestamp.getTime()));
-
-        setData(formattedData);
-      } catch (error) {
-        console.error('Błąd podczas pobierania danych:', error);
-        setIsError(true);
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    fetchData();
-  }, [filterType, filterInstance, dateFrom, dateTo, sortField, sortOrder]);
-
-  // reset strony przy zmianie filtrów / sortowania / pageSize
+  // Reset strony przy zmianie filtrów / sortowania / pageSize
   useEffect(() => {
     setPage(1);
   }, [filterType, filterInstance, dateFrom, dateTo, sortField, sortOrder, pageSize]);
 
-  // 🔹 LISTA DOSTĘPNYCH INSTANCJI DLA WYBRANEGO TYPU
-  const availableInstances = useMemo(() => {
-    const source =
-      filterType === 'all'
-        ? data
-        : data.filter((r) => r.sensorType === filterType);
-
-    const instances = new Set(source.map((r) => r.sensorInstance));
-    return Array.from(instances).sort();
-  }, [data, filterType]);
-
-  // jeśli zmiana typu powoduje, że wybrana instancja jest niepoprawna → reset do "all"
-  useEffect(() => {
-    if (filterInstance !== 'all' && !availableInstances.includes(filterInstance)) {
-      setFilterInstance('all');
-    }
-  }, [availableInstances, filterInstance]);
-
-  // Dane są już przefiltrowane i posortowane z API
-  const filteredData = data;
-
-  const totalRecords = filteredData.length;
+  const totalRecords = data.length;
   const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize));
 
   useEffect(() => {
@@ -132,12 +48,13 @@ const DataTable = () => {
   const paginatedData = useMemo(() => {
     const start = (page - 1) * pageSize;
     const end = start + pageSize;
-    return filteredData.slice(start, end);
-  }, [filteredData, page, pageSize]);
+    return data.slice(start, end);
+  }, [data, page, pageSize]);
 
   const handleSort = (field: SortField) => {
-    if (sortField === field) setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
-    else {
+    if (sortField === field) {
+      setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
+    } else {
       setSortField(field);
       setSortOrder('desc');
     }
@@ -157,7 +74,7 @@ const DataTable = () => {
   const exportData = (format: 'csv' | 'json') => {
     if (format === 'csv') {
       const headers = ['ID', 'Typ sensora', 'Instancja', 'Wartość', 'Jednostka', 'Data i czas'];
-      const rows = filteredData.map((r) => [
+      const rows = data.map((r) => [
         r.id,
         SENSOR_CONFIG[r.sensorType]?.name ?? r.sensorType,
         r.sensorInstance,
@@ -173,7 +90,7 @@ const DataTable = () => {
       a.download = `sensor-data-${Date.now()}.csv`;
       a.click();
     } else {
-      const jsonString = JSON.stringify(filteredData, null, 2);
+      const jsonString = JSON.stringify(data, null, 2);
       const blob = new Blob([jsonString], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -183,14 +100,15 @@ const DataTable = () => {
     }
   };
 
-  if (isLoading)
+  if (isLoading) {
     return (
       <div className="text-center py-12">
         <p className="text-xl text-primary">Ładowanie danych historycznych...</p>
       </div>
     );
+  }
 
-  if (isError)
+  if (isError) {
     return (
       <div className="text-center py-12">
         <h1 className="text-4xl font-bold text-destructive mb-4">Błąd ładowania danych</h1>
@@ -199,6 +117,7 @@ const DataTable = () => {
         </p>
       </div>
     );
+  }
 
   return (
     <div className="space-y-6 p-6">
@@ -208,71 +127,28 @@ const DataTable = () => {
       </div>
 
       {/* Filtry */}
-      <div className="bg-card border border-border rounded-lg p-6 space-y-4">
-        <h2 className="text-xl font-semibold mb-4">Filtry</h2>
+      <DataFilters
+        data={data}
+        filterType={filterType}
+        setFilterType={setFilterType}
+        filterInstance={filterInstance}
+        setFilterInstance={setFilterInstance}
+        dateFrom={dateFrom}
+        setDateFrom={setDateFrom}
+        dateTo={dateTo}
+        setDateTo={setDateTo}
+      />
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div>
-            <label className="text-sm font-medium mb-2 block">Typ sensora</label>
-            <Select
-              value={filterType}
-              onValueChange={(value) => setFilterType(value as 'all' | SensorType)}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Wszystkie</SelectItem>
-                {Object.entries(SENSOR_CONFIG).map(([key, config]) => (
-                  <SelectItem key={key} value={key}>
-                    {config.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div>
-            <label className="text-sm font-medium mb-2 block">Instancja</label>
-            <Select
-              value={filterInstance}
-              onValueChange={(value) => setFilterInstance(value)}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Wszystkie</SelectItem>
-                {availableInstances.map((instance) => (
-                  <SelectItem key={instance} value={instance}>
-                    {instance}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div>
-            <label className="text-sm font-medium mb-2 block">Data od</label>
-            <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
-          </div>
-
-          <div>
-            <label className="text-sm font-medium mb-2 block">Data do</label>
-            <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
-          </div>
-        </div>
-
-        <div className="flex gap-2 pt-4">
-          <Button onClick={() => exportData('csv')} variant="outline">
-            <Download className="w-4 h-4 mr-2" />
-            Eksportuj CSV
-          </Button>
-          <Button onClick={() => exportData('json')} variant="outline">
-            <Download className="w-4 h-4 mr-2" />
-            Eksportuj JSON
-          </Button>
-        </div>
+      {/* Przyciski eksportu */}
+      <div className="flex gap-2">
+        <Button onClick={() => exportData('csv')} variant="outline">
+          <Download className="w-4 h-4 mr-2" />
+          Eksportuj CSV
+        </Button>
+        <Button onClick={() => exportData('json')} variant="outline">
+          <Download className="w-4 h-4 mr-2" />
+          Eksportuj JSON
+        </Button>
       </div>
 
       {/* Tabela */}
@@ -280,7 +156,7 @@ const DataTable = () => {
         <div className="p-4 border-b border-border space-y-2">
           <div className="flex items-center gap-4">
             <p className="text-sm text-muted-foreground">
-              Wyświetlono {paginatedData.length} z {filteredData.length} przefiltrowanych rekordów — strona {page} z {totalPages}
+              Wyświetlono {paginatedData.length} z {data.length} przefiltrowanych rekordów — strona {page} z {totalPages}
             </p>
           </div>
 
