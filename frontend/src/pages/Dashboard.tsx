@@ -1,91 +1,139 @@
-import { useEffect, useState } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import SensorCard from '@/components/SensorCard';
-import { SensorType, SENSOR_CONFIG } from '@/types/sensor';
-import { mockSensorData } from '@/lib/mockData';
+import { SensorType, SENSOR_CONFIG, SensorReading } from '@/types/sensor';
+import mqtt from 'mqtt'; 
 
-interface SensorStats {
-  current: number;
-  average: number;
-  unit: string;
+interface IncomingReading {
+    sensorId: string; 
+    type: string;
+    value: number;
+    unit: string;
+    timestamp: string;
+    seq: number;
 }
 
-const Dashboard = () => {
-  const [stats, setStats] = useState<Record<SensorType, SensorStats>>({} as Record<SensorType, SensorStats>);
-  
-  useEffect(() => {
-    // Calculate stats for each sensor type
-    const calculateStats = () => {
-      const sensorTypes: SensorType[] = ['cpu_temp', 'cpu_usage', 'gpu_temp', 'ram_usage'];
-      const newStats = {} as Record<SensorType, SensorStats>;
-      
-      sensorTypes.forEach(type => {
-        const readings = mockSensorData
-          .filter(r => r.sensorType === type)
-          .slice(0, 100);
-        
-        const current = readings[0]?.value || 0;
-        const average = readings.reduce((sum, r) => sum + r.value, 0) / readings.length || 0;
-        const unit = SENSOR_CONFIG[type].unit;
-        
-        newStats[type] = { current, average, unit };
-      });
-      
-      setStats(newStats);
+interface SensorStats {
+    currentValue: number | null;
+    averageValue: number | null;
+    unit: string;
+}
+
+type RecentReadingsMap = Record<SensorType, SensorReading[]>;
+
+const mapIncomingToSensorReading = (data: IncomingReading): SensorReading => {
+    const sensorType = data.type as SensorType;
+    const unit = SENSOR_CONFIG[sensorType]?.unit || data.unit; 
+    return {
+        id: data.sensorId + '-' + data.seq,
+        sensorType: sensorType,
+        sensorInstance: data.sensorId,
+        value: data.value,
+        unit: unit,
+        timestamp: new Date(data.timestamp),
     };
+};
+
+const Dashboard = () => {
+    const [recentReadings, setRecentReadings] = useState<RecentReadingsMap>({} as RecentReadingsMap);
+    const [status, setStatus] = useState<'LOADING' | 'CONNECTED' | 'ERROR'>('LOADING');
+
+    useEffect(() => {
+        const MQTT_BROKER_URL = 'ws://localhost:9001'; 
+        const TOPIC = 'sensors/client/#';
+        const client = mqtt.connect(MQTT_BROKER_URL);
+
+        client.on('connect', () => {
+            setStatus('CONNECTED');
+            client.subscribe(TOPIC, (err) => {
+                if (err) console.error(`Błąd subskrypcji na topic ${TOPIC}:`, err);
+                else console.log(`Subskrypcja na topic ${TOPIC} udana.`);
+            });
+        });
+
+        client.on('message', (topic, message) => {
+            if (!topic.startsWith('sensors/client')) return;
+            try {
+                const rawData: IncomingReading = JSON.parse(message.toString());
+                const newReading = mapIncomingToSensorReading(rawData);
+                setRecentReadings(prevReadings => {
+                    const type = newReading.sensorType;
+                    const existingReadings = prevReadings[type] || [];
+                    const updatedReadings = [newReading, ...existingReadings]
+                        .sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime())
+                        .slice(0, 100);
+                    return {
+                        ...prevReadings,
+                        [type]: updatedReadings,
+                    };
+                });
+            } catch (e) {
+                console.error('Błąd parsowania payloadu MQTT:', e, message.toString());
+            }
+        });
+
+        client.on('error', () => { setStatus('ERROR'); });
+        client.on('close', () => { setStatus('ERROR'); });
+        
+        return () => {
+            if (client.connected) {
+                client.end();
+            }
+        };
+    }, []);
+
+    const sensorTypes: SensorType[] = ['cpu_temp', 'cpu_usage', 'gpu_temp', 'gpu_usage'];
     
-    calculateStats();
+    const stats: Record<SensorType, SensorStats> = useMemo(() => {
+        const result: Record<SensorType, SensorStats> = {} as Record<SensorType, SensorStats>;
+        sensorTypes.forEach(type => {
+            const readings = recentReadings[type] || [];
+            const current = readings.length > 0 ? readings[0].value : null;
+            const average = readings.length > 0 
+                ? readings.reduce((sum, r) => sum + r.value, 0) / readings.length 
+                : null;
+            const unit = SENSOR_CONFIG[type].unit;
+            result[type] = { currentValue: current, averageValue: average, unit: unit };
+        });
+        return result;
+    }, [recentReadings]);
+
+    if (status === 'LOADING') {
+        return <div className="text-center py-12 text-xl text-primary">Łączenie z brokerem MQTT...</div>;
+    }
+
+    if (status === 'ERROR') {
+        return (
+            <div className="text-center py-12">
+                <h1 className="text-4xl font-bold text-destructive mb-4">Błąd połączenia MQTT</h1>
+                <p className="text-lg text-muted-foreground">Nie udało się połączyć z brokerem, sprawdź konsolę, aby uzyskać szczegóły.</p>
+            </div>
+        );
+    }
     
-    // Simulate real-time updates every 2 seconds
-    const interval = setInterval(calculateStats, 2000);
-    return () => clearInterval(interval);
-  }, []);
-  
-  return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="text-4xl font-bold mb-2">
-          Monitoring Podzespołów Komputera
-        </h1>
-        <p className="text-muted-foreground">
-          Real-time monitoring systemu z 16 czujnikami pomiarowymi
-        </p>
-      </div>
-      
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        {Object.entries(stats).map(([type, data]) => (
-          <SensorCard
-            key={type}
-            sensorType={type as SensorType}
-            currentValue={data.current}
-            averageValue={data.average}
-            unit={data.unit}
-          />
-        ))}
-      </div>
-      
-      <div className="bg-card/50 border border-border rounded-lg p-6 backdrop-blur-sm">
-        <h2 className="text-xl font-semibold mb-3">Informacje o systemie</h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
-          <div>
-            <p className="text-muted-foreground">Liczba aktywnych czujników:</p>
-            <p className="text-lg font-semibold">16</p>
-          </div>
-          <div>
-            <p className="text-muted-foreground">Typy czujników:</p>
-            <p className="text-lg font-semibold">4</p>
-          </div>
-          <div>
-            <p className="text-muted-foreground">Ostatnia aktualizacja:</p>
-            <p className="text-lg font-semibold">{new Date().toLocaleTimeString('pl-PL')}</p>
-          </div>
-          <div>
-            <p className="text-muted-foreground">Status systemu:</p>
-            <p className="text-lg font-semibold text-success">Online</p>
-          </div>
+    return (
+        <div className="space-y-8">
+            <div>
+                <h1 className="text-4xl font-bold mb-2">
+                    Monitoring Podzespołów Komputera
+                </h1>
+            </div>
+            
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                {sensorTypes.map((type) => {
+                    const data = stats[type];
+                    return (
+                        <SensorCard
+                            key={type}
+                            sensorType={type as SensorType}
+                            currentValue={data.currentValue}
+                            averageValue={data.averageValue}
+                            unit={data.unit}
+                        />
+                    );
+                })}
+            </div>
         </div>
-      </div>
-    </div>
-  );
+    );
 };
 
 export default Dashboard;

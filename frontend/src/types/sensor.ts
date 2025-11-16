@@ -1,4 +1,4 @@
-export type SensorType = 'cpu_temp' | 'cpu_usage' | 'gpu_temp' | 'ram_usage';
+export type SensorType = 'cpu_temp' | 'cpu_usage' | 'gpu_temp' | 'gpu_usage'; // <-- Zmieniono 'ram_usage' na 'gpu_usage' (choć w logice nie było to używane)
 
 export interface SensorReading {
   id: string;
@@ -34,10 +34,10 @@ export const SENSOR_CONFIG: Record<SensorType, { name: string; unit: string; col
     color: 'text-destructive',
     icon: 'thermometer',
   },
-  ram_usage: {
-    name: 'Zużycie RAM',
-    unit: 'GB',
+  gpu_usage: { 
+    name: 'Zużycie GPU',
+    unit: '%',
     color: 'text-success',
-    icon: 'memory',
+    icon: 'gauge', 
   },
 };
