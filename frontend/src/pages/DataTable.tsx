@@ -9,18 +9,11 @@ import { SensorReading, SensorType, SENSOR_CONFIG } from '@/types/sensor';
 type SortField = 'timestamp' | 'value';
 type SortOrder = 'asc' | 'desc';
 
-interface RawApiReading {
-  id: string;
+interface ApiSensorReading {
+  id: string | null;
   topic: string;
-  payload: string;
-  receivedAt: string;
-  processed: boolean;
-  processedAt: string | null;
-}
-
-interface PayloadData {
   sensorId: string;
-  type: SensorType;
+  type: string;
   value: number;
   unit: string;
   timestamp: string;
@@ -46,35 +39,48 @@ const DataTable = () => {
   // Ładowanie danych
   useEffect(() => {
     const API_BASE_URL = import.meta.env.VITE_API_URL || '';
-    const API_URL = `${API_BASE_URL}/api/SensorData`;
-
+    
     const fetchData = async () => {
       setIsLoading(true);
       setIsError(false);
       try {
+        const params = new URLSearchParams();
+        if (filterType !== 'all') {
+          params.append('type', filterType);
+        }
+        if (filterInstance !== 'all') {
+          params.append('sensorId', filterInstance);
+        }
+        if (dateFrom) {
+          params.append('dateFrom', dateFrom);
+        }
+        if (dateTo) {
+          params.append('dateTo', dateTo);
+        }
+        if (sortField) {
+          params.append('sortField', sortField);
+        }
+        if (sortOrder) {
+          params.append('sortOrder', sortOrder);
+        }
+
+        const API_URL = `${API_BASE_URL}/api/SensorData/filtered?${params.toString()}`;
         const response = await fetch(API_URL);
         if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
 
-        const rawData: RawApiReading[] = await response.json();
+        const rawData: ApiSensorReading[] = await response.json();
 
         const formattedData: SensorReading[] = rawData
-          .map((raw) => {
-            try {
-              const payload: PayloadData = JSON.parse(raw.payload);
-              return {
-                id: raw.id,
-                sensorType: payload.type,
-                sensorInstance: payload.sensorId,
-                value: payload.value,
-                unit: payload.unit,
-                timestamp: new Date(raw.receivedAt),
-              } as SensorReading;
-            } catch (e) {
-              console.error('Błąd parsowania payloadu dla rekordu:', raw, e);
-              return null;
-            }
-          })
-          .filter((r): r is SensorReading => r !== null);
+          .filter((raw) => raw.id && raw.timestamp)
+          .map((raw) => ({
+            id: raw.id || '',
+            sensorType: raw.type as SensorType,
+            sensorInstance: raw.sensorId || '',
+            value: raw.value,
+            unit: raw.unit || '',
+            timestamp: new Date(raw.timestamp),
+          }))
+          .filter((reading) => !isNaN(reading.timestamp.getTime()));
 
         setData(formattedData);
       } catch (error) {
@@ -86,7 +92,7 @@ const DataTable = () => {
     };
 
     fetchData();
-  }, []);
+  }, [filterType, filterInstance, dateFrom, dateTo, sortField, sortOrder]);
 
   // reset strony przy zmianie filtrów / sortowania / pageSize
   useEffect(() => {
@@ -111,47 +117,8 @@ const DataTable = () => {
     }
   }, [availableInstances, filterInstance]);
 
-  // Filtrowanie + sortowanie
-  const filteredData = useMemo(() => {
-    let result = [...data];
-
-    if (filterType !== 'all') {
-      result = result.filter((r) => r.sensorType === filterType);
-    }
-    if (filterInstance !== 'all') {
-      result = result.filter((r) => r.sensorInstance === filterInstance);
-    }
-
-    if (dateFrom) {
-      const fromDate = new Date(dateFrom);
-      result = result.filter((r) => r.timestamp >= fromDate);
-    }
-    if (dateTo) {
-      const toDate = new Date(dateTo);
-      toDate.setHours(23, 59, 59, 999);
-      result = result.filter((r) => r.timestamp <= toDate);
-    }
-
-    result.sort((a, b) => {
-      let aVal: any = a[sortField];
-      let bVal: any = b[sortField];
-
-      if (sortField === 'timestamp') {
-        aVal = a.timestamp.getTime();
-        bVal = b.timestamp.getTime();
-      }
-
-      return sortOrder === 'asc'
-        ? aVal > bVal
-          ? 1
-          : -1
-        : aVal < bVal
-        ? 1
-        : -1;
-    });
-
-    return result;
-  }, [data, filterType, filterInstance, dateFrom, dateTo, sortField, sortOrder]);
+  // Dane są już przefiltrowane i posortowane z API
+  const filteredData = data;
 
   const totalRecords = filteredData.length;
   const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize));
@@ -313,7 +280,7 @@ const DataTable = () => {
         <div className="p-4 border-b border-border space-y-2">
           <div className="flex items-center gap-4">
             <p className="text-sm text-muted-foreground">
-              Wyświetlono {paginatedData.length} z {filteredData.length} przefiltrowanych rekordów (łącznie {data.length}) — strona {page} z {totalPages}
+              Wyświetlono {paginatedData.length} z {filteredData.length} przefiltrowanych rekordów — strona {page} z {totalPages}
             </p>
           </div>
 

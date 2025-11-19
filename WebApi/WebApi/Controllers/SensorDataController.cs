@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using WebApi.Models;
 using WebApi.Services;
 
 namespace WebApi.Controllers;
@@ -26,7 +27,7 @@ public class SensorDataController : ControllerBase
     {
         try
         {
-            var data = await _mongoDbService.GetSensorDataAsync();
+            var data = await _mongoDbService.GetSensorReadingsAsync();
             return Ok(data);
         }
         catch (Exception ex)
@@ -44,7 +45,7 @@ public class SensorDataController : ControllerBase
     {
         try
         {
-            var data = await _mongoDbService.GetSensorDataByIdAsync(id);
+            var data = await _mongoDbService.GetSensorReadingByIdAsync(id);
             if (data == null)
             {
                 return NotFound($"Nie znaleziono danych o ID: {id}");
@@ -54,6 +55,40 @@ public class SensorDataController : ControllerBase
         catch (Exception ex)
         {
             _logger.LogError(ex, "Błąd podczas pobierania danych po ID: {Id}", id);
+            return StatusCode(500, "Błąd serwera");
+        }
+    }
+
+    /// <summary>
+    /// Pobiera przefiltrowane i posortowane dane z czujników
+    /// </summary>
+    [HttpGet("filtered")]
+    public async Task<IActionResult> GetFiltered(
+        [FromQuery] string? type = null,
+        [FromQuery] string? sensorId = null,
+        [FromQuery] DateTime? dateFrom = null,
+        [FromQuery] DateTime? dateTo = null,
+        [FromQuery] string? sortField = null,
+        [FromQuery] string? sortOrder = "desc")
+    {
+        try
+        {
+            var filterDto = new SensorDataFilterDto
+            {
+                Type = type,
+                SensorId = sensorId,
+                DateFrom = dateFrom,
+                DateTo = dateTo,
+                SortField = sortField,
+                SortOrder = sortOrder
+            };
+
+            var data = await _mongoDbService.GetFilteredSensorReadingsAsync(filterDto);
+            return Ok(data);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Błąd podczas pobierania przefiltrowanych danych");
             return StatusCode(500, "Błąd serwera");
         }
     }
