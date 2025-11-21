@@ -4,6 +4,7 @@ using MQTTnet.Client;
 using MQTTnet.Protocol;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using WebApi.Models;
 
 namespace WebApi.Services;
@@ -171,7 +172,7 @@ public class MqttListenerService : BackgroundService
                 ReceivedAt = DateTime.UtcNow
             };
 
-            await ProcessAndSaveDataAsync(sensorData);
+            await ProcessAndSaveDataAsync(topic, payload);
 
             // Acknowledge message after saving
             await args.AcknowledgeAsync(CancellationToken.None);
@@ -193,25 +194,47 @@ public class MqttListenerService : BackgroundService
         }
     }
 
-
-    private async Task ProcessAndSaveDataAsync(SensorData sensorData)
+    private async Task ProcessAndSaveDataAsync(string topic, string payload)
     {
         try
         {
-            await _mongoDbService.SaveSensorDataAsync(sensorData);
+            var payloadObj = JsonSerializer.Deserialize<SensorPayload>(payload);
+            if (payloadObj == null)
+            {
+                _logger.LogWarning("Nie udało się zdeserializować payload: {Payload}", payload);
+                return;
+            }
+
+            if (!DateTime.TryParse(payloadObj.Timestamp, out var timestamp))
+            {
+                _logger.LogWarning("Nie udało się sparsować timestamp: {Timestamp}", payloadObj.Timestamp);
+                timestamp = DateTime.UtcNow;
+            }
+
+            var sensorReading = new SensorReading
+            {
+                Topic = topic,
+                SensorId = payloadObj.SensorId,
+                Type = payloadObj.Type,
+                Value = payloadObj.Value,
+                Unit = payloadObj.Unit,
+                Timestamp = timestamp.ToUniversalTime(),
+                Seq = payloadObj.Seq
+            };
+
+            await _mongoDbService.SaveSensorReadingAsync(sensorReading);
             
-            _logger.LogInformation("Przetworzono i zapisano dane z tematu: {Topic}", sensorData.Topic);
+            _logger.LogInformation("Przetworzono i zapisano dane z tematu: {Topic}, SensorId: {SensorId}", topic, payloadObj.SensorId);
             
-            await PublishToClientTopicAsync(sensorData);
+            await PublishToClientTopicAsync(sensorReading);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Błąd podczas przetwarzania i zapisywania danych z tematu: {Topic}", 
-                sensorData.Topic);
+            _logger.LogError(ex, "Błąd podczas przetwarzania i zapisywania danych z tematu: {Topic}", topic);
         }
     }
 
-    private async Task PublishToClientTopicAsync(SensorData sensorData)
+    private async Task PublishToClientTopicAsync(SensorReading sensorReading)
     {
         try
         {
@@ -222,15 +245,22 @@ public class MqttListenerService : BackgroundService
             }
 
             const string clientTopic = "sensors/client";
+
+            var jsonOptions = new JsonSerializerOptions
+            {
+                PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+            };
+            var jsonPayload = JsonSerializer.Serialize(sensorReading, jsonOptions);
+
             var message = new MqttApplicationMessageBuilder()
                 .WithTopic(clientTopic)
-                .WithPayload(sensorData.Payload)
+                .WithPayload(jsonPayload)
                 .WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce)
-                .WithRetainFlag(false)
+                .WithRetainFlag(true) 
                 .Build();
 
             await _mqttClient.PublishAsync(message, CancellationToken.None);
-            
+
             _logger.LogInformation("Opublikowano dane na temat: {Topic}", clientTopic);
         }
         catch (Exception ex)
@@ -238,6 +268,7 @@ public class MqttListenerService : BackgroundService
             _logger.LogError(ex, "Błąd podczas publikowania danych na temat sensors/client");
         }
     }
+
 
     public override async Task StopAsync(CancellationToken cancellationToken)
     {

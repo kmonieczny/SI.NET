@@ -5,8 +5,8 @@ import { cn } from '@/lib/utils';
 
 interface SensorCardProps {
   sensorType: SensorType;
-  currentValue: number;
-  averageValue: number;
+  currentValue: number | null; // ZMIANA: może być null
+  averageValue: number | null; // ZMIANA: może być null
   unit: string;
 }
 
@@ -36,18 +36,32 @@ const SensorCard = ({ sensorType, currentValue, averageValue, unit }: SensorCard
         <div className="space-y-4">
           <div>
             <p className="text-sm text-muted-foreground mb-1">Aktualna wartość</p>
-            <p className="text-3xl font-bold">
-              {currentValue.toFixed(2)}
-              <span className="text-lg ml-1 text-muted-foreground">{unit}</span>
-            </p>
+            {/* ZMIANA: Sprawdzanie czy currentValue jest null */}
+            {currentValue !== null ? (
+              <p className="text-3xl font-bold">
+                {currentValue.toFixed(2)}
+                <span className="text-lg ml-1 text-muted-foreground">{unit}</span>
+              </p>
+            ) : (
+              <p className="text-xl font-semibold text-muted-foreground italic">
+                Czekam na dane...
+              </p>
+            )}
           </div>
           
           <div className="pt-4 border-t border-border">
             <p className="text-sm text-muted-foreground mb-1">Średnia (100 odczytów)</p>
-            <p className="text-xl font-semibold text-primary">
-              {averageValue.toFixed(2)}
-              <span className="text-sm ml-1 text-muted-foreground">{unit}</span>
-            </p>
+            {/* ZMIANA: Sprawdzanie czy averageValue jest null */}
+            {averageValue !== null ? (
+              <p className="text-xl font-semibold text-primary">
+                {averageValue.toFixed(2)}
+                <span className="text-sm ml-1 text-muted-foreground">{unit}</span>
+              </p>
+            ) : (
+              <p className="text-base font-semibold text-muted-foreground italic">
+                Brak danych
+              </p>
+            )}
           </div>
         </div>
       </CardContent>
