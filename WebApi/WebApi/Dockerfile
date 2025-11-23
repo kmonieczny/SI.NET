@@ -15,7 +15,18 @@ FROM build AS publish
 ARG BUILD_CONFIGURATION=Release
 RUN dotnet publish "./WebApi.csproj" -c ${BUILD_CONFIGURATION} -o /app/publish /p:UseAppHost=false
 
+# runtime image
 FROM base AS final
+# build args will be provided by docker-compose (or docker build --build-arg ...)
+ARG BLOCKCHAIN_INFURAURL
+ARG BLOCKCHAIN_PRIVATEKEY
+ARG BLOCKCHAIN_CONTRACTADDRESS
+
+# set runtime env vars from build args (these will be in image environment)
+ENV Blockchain__InfuraUrl=${BLOCKCHAIN_INFURAURL}
+ENV Blockchain__PrivateKey=${BLOCKCHAIN_PRIVATEKEY}
+ENV Blockchain__ContractAddress=${BLOCKCHAIN_CONTRACTADDRESS}
+
 WORKDIR /app
 COPY --from=publish /app/publish .
 ENTRYPOINT ["dotnet", "WebApi.dll"]

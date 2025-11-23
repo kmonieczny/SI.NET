@@ -45,6 +45,10 @@ services:
     build:
       context: ./WebApi
       dockerfile: WebApi/Dockerfile
+      args:
+        BLOCKCHAIN_INFURAURL: ${Blockchain__InfuraUrl}
+        BLOCKCHAIN_PRIVATEKEY: ${Blockchain__PrivateKey}
+        BLOCKCHAIN_CONTRACTADDRESS: ${Blockchain__ContractAddress}
     container_name: webapi
     restart: always
     depends_on:
@@ -52,14 +56,16 @@ services:
       - mosquitto
     ports:
       - "8080:8080"
+    env_file:
+      - .env
     environment:
-      - ASPNETCORE_ENVIRONMENT=Development
-      - ASPNETCORE_URLS=http://+:8080
-      - Mqtt__Server=mosquitto
-      - Mqtt__Port=1883
-      - Mqtt__ClientId=WebApi-MQTT-Client-Docker
-      - MongoDB__ConnectionString=mongodb://admin:secret@mongodb:27017/?authSource=admin
-      - MongoDB__DatabaseName=mydb
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+      Mqtt__Server: mosquitto
+      Mqtt__Port: 1883
+      Mqtt__ClientId: WebApi-MQTT-Client-Docker
+      MongoDB__ConnectionString: mongodb://admin:secret@mongodb:27017/?authSource=admin
+      MongoDB__DatabaseName: mydb
   
   mqtt-generator:
     build:
