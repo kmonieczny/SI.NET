@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
-import { Activity, BarChart3, Database } from 'lucide-react';
+import { Activity, BarChart3, Database, Wallet } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const Layout = ({ children }: { children: React.ReactNode }) => {
@@ -9,6 +9,7 @@ const Layout = ({ children }: { children: React.ReactNode }) => {
     { path: '/', label: 'Dashboard', icon: Activity },
     { path: '/data', label: 'Dane', icon: Database },
     { path: '/charts', label: 'Wykresy', icon: BarChart3 },
+    { path: '/wallet', label: 'Portfel', icon: Wallet },
   ];
   
   return (

@@ -5,6 +5,7 @@ import { SensorType, SENSOR_CONFIG } from '@/types/sensor';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { format as formatDate } from 'date-fns';
+import { useState } from 'react';
 
 const Charts = () => {
   const {
@@ -21,6 +22,9 @@ const Charts = () => {
     setDateTo,
   } = useDataFilters();
 
+  const [dataWindowStart, setDataWindowStart] = useState(0);
+  const windowSize = 100;
+
   // Reset instancji gdy zmienia się typ
   useEffect(() => {
     if (filterType !== 'all') {
@@ -33,21 +37,25 @@ const Charts = () => {
     }
   }, [filterType, data, filterInstance, setFilterInstance]);
 
-  const chartData = useMemo(() => {
-    // Bierzemy ostatnie 100 pomiarów
-    const filtered = data.slice(-100);
-    
-    const grouped = filtered.reduce((acc, reading) => {
-      const timeKey = formatDate(reading.timestamp, 'HH:mm:ss');
-      if (!acc[timeKey]) {
-        acc[timeKey] = { time: timeKey };
-      }
-      acc[timeKey][reading.sensorInstance] = reading.value;
-      return acc;
-    }, {} as Record<string, any>);
-    
-    return Object.values(grouped);
+    useEffect(() => {
+    if (dataWindowStart + windowSize >= data.length - 1) {
+      setDataWindowStart(Math.max(0, data.length - windowSize));
+    }
   }, [data]);
+
+const chartData = useMemo(() => {
+  const filtered = data.slice(dataWindowStart, dataWindowStart + windowSize);
+
+  const grouped = filtered.reduce((acc, reading) => {
+    const timeKey = formatDate(reading.timestamp, 'HH:mm:ss');
+    if (!acc[timeKey]) acc[timeKey] = { time: timeKey };
+    acc[timeKey][reading.sensorInstance] = reading.value;
+    return acc;
+  }, {} as Record<string, any>);
+
+  return Object.values(grouped);
+}, [data, dataWindowStart]);
+
   
   const instances = useMemo(() => {
     const uniqueInstances = new Set(data.map(r => r.sensorInstance));
@@ -137,7 +145,7 @@ const Charts = () => {
           <Card>
             <CardHeader>
               <CardTitle>
-                Wykres liniowy - Historia pomiarów (ostatnie {Math.min(100, data.length)} rekordów)
+                Wykres liniowy - Historia pomiarów (rekordy {dataWindowStart + 1} - {Math.min(dataWindowStart + windowSize, data.length)})
                 {filterType !== 'all' && ` - ${SENSOR_CONFIG[filterType].name}`}
               </CardTitle>
             </CardHeader>
@@ -182,6 +190,20 @@ const Charts = () => {
                   ))}
                 </LineChart>
               </ResponsiveContainer>
+              {data.length > windowSize && (
+                <div className="mt-4 flex items-center gap-2">
+                  <span>Starsze dane</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={data.length - windowSize}
+                    value={dataWindowStart}
+                    onChange={(e) => setDataWindowStart(Number(e.target.value))}
+                    className="flex-1"
+                  />
+                  <span>Nowsze dane</span>
+                </div>
+              )}
             </CardContent>
           </Card>
           
