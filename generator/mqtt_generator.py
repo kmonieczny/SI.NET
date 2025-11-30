@@ -26,13 +26,11 @@ GLOBAL_SENSOR_ADDRESSES = []
 def make_default_sensors(group_count=4, instances_per_group=4) -> List[Dict[str,Any]]:
     sensors = []
     idx = 1
-    
     for g in range(group_count):
         st = DEFAULT_SENSOR_TYPES[g % len(DEFAULT_SENSOR_TYPES)]
         for i in range(instances_per_group):
             sensor_id = f"{st['type'][:3].upper()}-{idx:02d}"
             rate = random.choice([2, 5, 7, 10])
-            # Generate a unique Ethereum address
             eth_address = Account.create().address
             GLOBAL_SENSOR_ADDRESSES.append(eth_address)
             sensors.append({
@@ -58,7 +56,6 @@ class MqttPublisher:
         self._connected = False
         self.client.loop_start()
         self.client.connect_async(self.host, self.port)
-        # give some time to connect
         time.sleep(0.2)
 
     def on_connect(self, client, userdata, flags, rc):
@@ -105,21 +102,19 @@ class SensorSimulator:
             "sensorAddress": sensor["eth_address"]
         }
 
-    async def run_sensor_loop(self, sensor: Dict[str,Any], stop_event: asyncio.Event, start_event: asyncio.Event):
-        # Wait for start signal
-        await start_event.wait()
-        
+    async def run_sensor_loop(self, sensor: Dict[str,Any], stop_event: asyncio.Event, pause_event: asyncio.Event):
         rate = float(sensor.get("rate_per_minute", 10.0))
         if rate <= 0:
             return
         base_interval = 60.0 / rate
         jitter_pct = float(sensor.get("jitter_pct", 0.05))
         while not stop_event.is_set():
+            await pause_event.wait()  # czekamy jeśli paused
             v = self._gen_value(sensor["min"], sensor["max"], jitter_pct)
             payload = self._make_payload(sensor, v)
             payload_str = json.dumps(payload)
             self.mqtt.publish(self.topic, payload_str)
-            #print(f"[PUB] {sensor['sensor_id']} -> {payload_str}")
+
             jitter = base_interval * jitter_pct * (random.random() - 0.5) * 2
             wait = max(0.01, base_interval + jitter)
             try:
@@ -133,18 +128,18 @@ class SensorSimulator:
         self.mqtt.publish(self.topic, payload_str)
         print(f"[INJECT] {sensor['sensor_id']} -> {payload_str}")
 
-async def console_command_loop(sim: SensorSimulator, sensors_by_id: Dict[str, Dict[str,Any]], stop_event: asyncio.Event, start_event: asyncio.Event):
+async def console_command_loop(sim: SensorSimulator, sensors_by_id: Dict[str, Dict[str,Any]], stop_event: asyncio.Event, pause_event: asyncio.Event):
     loop = asyncio.get_event_loop()
     print("\n" + "="*60)
     print("MQTT Sensor Simulator")
     print("="*60)
-    print("\nWpisz 'start' aby rozpocząć generowanie danych")
-    print("\nDostępne komendy:")
-    print("  start                       - rozpocznij generowanie")
-    print("  inject <sensor_id> <value>  - wyślij natychmiastową wartość")
-    print("  quit                        - zakończ program")
+    print("\nKomendy:")
+    print("  start                     - rozpocznij automatyczne generowanie")
+    print("  stop                      - zatrzymaj automatyczne generowanie (tylko inject działa)")
+    print("  inject <sensor_id> <value> - wyślij pojedynczą wartość")
+    print("  quit                      - zakończ program")
     print("="*60 + "\n")
-    
+
     while not stop_event.is_set():
         line = await loop.run_in_executor(None, sys.stdin.readline)
         if not line:
@@ -155,20 +150,20 @@ async def console_command_loop(sim: SensorSimulator, sensors_by_id: Dict[str, Di
             continue
         
         parts = line.split()
-        if not parts:
-            continue
-            
-        if parts[0].lower() == "start" and not start_event.is_set():
-            start_event.set()
-            print("\n[START] Rozpoczynam generowanie danych ze wszystkich sensorów...\n")
-            continue
-        elif parts[0].lower() == "start" and start_event.is_set():
-            print("Generowanie już trwa!")
-            continue
-        elif parts[0].lower() == "quit":
-            stop_event.set()
-            break
-        elif parts[0].lower() == "inject" and len(parts) >= 3:
+        cmd = parts[0].lower()
+
+        if cmd == "start":
+            if not pause_event.is_set():
+                pause_event.set()
+                print("[START] Automatyczne generowanie włączone.")
+            else:
+                print("Automatyczne generowanie już działa!")
+        
+        elif cmd == "stop":
+            pause_event.clear()
+            print("[STOP] Automatyczne generowanie zatrzymane. Możesz używać tylko 'inject'.")
+        
+        elif cmd == "inject" and len(parts) >= 3:
             sid = parts[1]
             try:
                 val = float(parts[2])
@@ -180,33 +175,39 @@ async def console_command_loop(sim: SensorSimulator, sensors_by_id: Dict[str, Di
                 print(f"Nie znaleziono sensora '{sid}'")
                 continue
             sim.inject_value_now(sensor, val)
+
+        elif cmd == "quit":
+            stop_event.set()
+            break
+
         else:
-            print("Nieznana komenda. Dostępne: start, inject <sensor_id> <value>, quit")
+            print("Nieznana komenda. Dostępne: start, stop, inject <sensor_id> <value>, quit")
 
 async def run_all(sensors: List[Dict[str,Any]], mqtt_host: str, mqtt_port: int):
     mqtt_pub = MqttPublisher(mqtt_host, mqtt_port)
     await asyncio.sleep(0.5)
     sim = SensorSimulator(mqtt_pub)
     stop_event = asyncio.Event()
-    start_event = asyncio.Event()
+    pause_event = asyncio.Event()
+    pause_event.set()  # automatyczne generowanie domyślnie włączone
     sensors_by_id = {s["sensor_id"]: s for s in sensors}
     tasks = []
-    
-    # Print sensor list
+
     print("\nSkonfigurowane sensory:")
     for s in sensors:
         print(f"  {s['sensor_id']}: {s['sensor_type']} ({s['unit']})")
-    
+
     for s in sensors:
-        tasks.append(asyncio.create_task(sim.run_sensor_loop(s, stop_event, start_event)))
-    tasks.append(asyncio.create_task(console_command_loop(sim, sensors_by_id, stop_event, start_event)))
+        tasks.append(asyncio.create_task(sim.run_sensor_loop(s, stop_event, pause_event)))
+
+    tasks.append(asyncio.create_task(console_command_loop(sim, sensors_by_id, stop_event, pause_event)))
 
     loop = asyncio.get_event_loop()
     def _signal_handler():
         print("\n[SIGNAL] Zatrzymywanie...")
         stop_event.set()
     try:
-        loop.add_signal_handler(2, _signal_handler) 
+        loop.add_signal_handler(2, _signal_handler)
     except Exception:
         pass
 
