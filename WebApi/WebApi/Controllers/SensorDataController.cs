@@ -113,5 +113,116 @@ public class SensorDataController : ControllerBase
             return StatusCode(500, "Błąd serwera");
         }
     }
+
+    /// <summary>
+    /// Zapisuje adresy sensorów (sensor_id: eth_address)
+    /// </summary>
+    [HttpPost("addresses")]
+    public async Task<IActionResult> SaveSensorAddresses([FromBody] List<SensorAddressDto> addresses)
+    {
+        try
+        {
+            if (addresses == null || addresses.Count == 0)
+            {
+                return BadRequest("Lista adresów nie może być pusta");
+            }
+
+            await _mongoDbService.SaveSensorAddressesAsync(addresses);
+            return Ok(new { Message = $"Zapisano {addresses.Count} adresów sensorów", Count = addresses.Count });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Błąd podczas zapisywania adresów sensorów");
+            return StatusCode(500, "Błąd serwera");
+        }
+    }
+
+    /// <summary>
+    /// Pobiera wszystkie adresy sensorów z saldem
+    /// </summary>
+    [HttpGet("addresses")]
+    public async Task<IActionResult> GetSensorAddresses()
+    {
+        try
+        {
+            var addresses = await _mongoDbService.GetSensorAddressesAsync();
+            var result = new List<SensorAddressWithBalanceDto>();
+
+            foreach (var address in addresses)
+            {
+                try
+                {
+                    var balance = await _blockchainService.GetBalanceAsync(address.EthAddress);
+                    result.Add(new SensorAddressWithBalanceDto
+                    {
+                        SensorId = address.SensorId,
+                        EthAddress = address.EthAddress,
+                        Balance = balance
+                    });
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Nie udało się pobrać salda dla adresu: {EthAddress}", address.EthAddress);
+                    result.Add(new SensorAddressWithBalanceDto
+                    {
+                        SensorId = address.SensorId,
+                        EthAddress = address.EthAddress,
+                        Balance = 0
+                    });
+                }
+            }
+
+            return Ok(result);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Błąd podczas pobierania adresów sensorów");
+            return StatusCode(500, "Błąd serwera");
+        }
+    }
+
+    /// <summary>
+    /// Pobiera adres sensora po SensorId z saldem
+    /// </summary>
+    [HttpGet("addresses/{sensorId}")]
+    public async Task<IActionResult> GetSensorAddressBySensorId(string sensorId)
+    {
+        try
+        {
+            var address = await _mongoDbService.GetSensorAddressBySensorIdAsync(sensorId);
+            if (address == null)
+            {
+                return NotFound($"Nie znaleziono adresu dla sensora: {sensorId}");
+            }
+
+            try
+            {
+                var balance = await _blockchainService.GetBalanceAsync(address.EthAddress);
+                var result = new SensorAddressWithBalanceDto
+                {
+                    SensorId = address.SensorId,
+                    EthAddress = address.EthAddress,
+                    Balance = balance
+                };
+                return Ok(result);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Nie udało się pobrać salda dla adresu: {EthAddress}", address.EthAddress);
+                var result = new SensorAddressWithBalanceDto
+                {
+                    SensorId = address.SensorId,
+                    EthAddress = address.EthAddress,
+                    Balance = 0
+                };
+                return Ok(result);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Błąd podczas pobierania adresu sensora: {SensorId}", sensorId);
+            return StatusCode(500, "Błąd serwera");
+        }
+    }
 }
 

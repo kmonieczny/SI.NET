@@ -7,6 +7,7 @@ namespace WebApi.Services;
 public class MongoDbService
 {
     private readonly IMongoCollection<SensorReading> _sensorReadingCollection;
+    private readonly IMongoCollection<SensorAddress> _sensorAddressCollection;
     private readonly ILogger<MongoDbService> _logger;
 
     public MongoDbService(IOptions<MongoDbOptions> options, ILogger<MongoDbService> logger)
@@ -15,6 +16,7 @@ public class MongoDbService
         var mongoClient = new MongoClient(options.Value.ConnectionString);
         var mongoDatabase = mongoClient.GetDatabase(options.Value.DatabaseName);
         _sensorReadingCollection = mongoDatabase.GetCollection<SensorReading>("sensorReadings");
+        _sensorAddressCollection = mongoDatabase.GetCollection<SensorAddress>("sensorAddresses");
         
         _logger.LogInformation("Połączono z MongoDB: {Database}", options.Value.DatabaseName);
     }
@@ -143,6 +145,78 @@ public class MongoDbService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Błąd podczas filtrowania danych z MongoDB");
+            throw;
+        }
+    }
+
+    public async Task SaveSensorAddressesAsync(List<SensorAddressDto> addresses, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var operations = new List<WriteModel<SensorAddress>>();
+
+            foreach (var addressDto in addresses)
+            {
+                if (string.IsNullOrWhiteSpace(addressDto.SensorId) || string.IsNullOrWhiteSpace(addressDto.EthAddress))
+                {
+                    _logger.LogWarning("Pominięto adres z pustym SensorId lub EthAddress");
+                    continue;
+                }
+
+                var filter = Builders<SensorAddress>.Filter.Eq(x => x.SensorId, addressDto.SensorId);
+                var update = Builders<SensorAddress>.Update
+                    .Set(x => x.SensorId, addressDto.SensorId)
+                    .Set(x => x.EthAddress, addressDto.EthAddress);
+
+                var updateModel = new UpdateOneModel<SensorAddress>(
+                    filter,
+                    update)
+                {
+                    IsUpsert = true
+                };
+
+                operations.Add(updateModel);
+            }
+
+            if (operations.Count > 0)
+            {
+                await _sensorAddressCollection.BulkWriteAsync(operations, cancellationToken: cancellationToken);
+                _logger.LogInformation("Zapisano {Count} adresów sensorów", operations.Count);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Błąd podczas zapisywania adresów sensorów do MongoDB");
+            throw;
+        }
+    }
+
+    public async Task<List<SensorAddress>> GetSensorAddressesAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await _sensorAddressCollection
+                .Find(_ => true)
+                .ToListAsync(cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Błąd podczas pobierania adresów sensorów z MongoDB");
+            throw;
+        }
+    }
+
+    public async Task<SensorAddress?> GetSensorAddressBySensorIdAsync(string sensorId, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await _sensorAddressCollection
+                .Find(x => x.SensorId == sensorId)
+                .FirstOrDefaultAsync(cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Błąd podczas pobierania adresu sensora po SensorId: {SensorId}", sensorId);
             throw;
         }
     }
