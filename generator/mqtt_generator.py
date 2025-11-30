@@ -189,7 +189,7 @@ async def run_all(sensors: List[Dict[str,Any]], mqtt_host: str, mqtt_port: int):
     sim = SensorSimulator(mqtt_pub)
     stop_event = asyncio.Event()
     pause_event = asyncio.Event()
-    pause_event.set()  # automatyczne generowanie domyślnie włączone
+    #pause_event.set() 
     sensors_by_id = {s["sensor_id"]: s for s in sensors}
     tasks = []
 
