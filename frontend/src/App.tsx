@@ -8,6 +8,7 @@ import Dashboard from "./pages/Dashboard";
 import DataTable from "./pages/DataTable";
 import Charts from "./pages/Charts";
 import NotFound from "./pages/NotFound";
+import Wallet from '@/pages/Wallet';
 
 const queryClient = new QueryClient();
 
@@ -22,6 +23,7 @@ const App = () => (
             <Route path="/" element={<Dashboard />} />
             <Route path="/data" element={<DataTable />} />
             <Route path="/charts" element={<Charts />} />
+            <Route path="/wallet" element={<Wallet />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </Layout>

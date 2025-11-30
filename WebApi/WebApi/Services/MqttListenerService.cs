@@ -165,7 +165,7 @@ public class MqttListenerService : BackgroundService
                 sensorAddress = addrProp.GetString();
             }
 
-            var sensorData = new SensorData
+            var sensorData = new MqttMessage
             {
                 Topic = topic,
                 Payload = payload,

@@ -31,7 +31,6 @@ const DataTable = () => {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
 
-  // Reset strony przy zmianie filtrów / sortowania / pageSize
   useEffect(() => {
     setPage(1);
   }, [filterType, filterInstance, dateFrom, dateTo, sortField, sortOrder, pageSize]);
@@ -126,7 +125,6 @@ const DataTable = () => {
         <p className="text-muted-foreground">Przeglądaj, filtruj i eksportuj dane z czujników</p>
       </div>
 
-      {/* Filtry */}
       <DataFilters
         data={data}
         filterType={filterType}
@@ -139,7 +137,6 @@ const DataTable = () => {
         setDateTo={setDateTo}
       />
 
-      {/* Przyciski eksportu */}
       <div className="flex gap-2">
         <Button onClick={() => exportData('csv')} variant="outline">
           <Download className="w-4 h-4 mr-2" />
@@ -151,7 +148,6 @@ const DataTable = () => {
         </Button>
       </div>
 
-      {/* Tabela */}
       <div className="bg-card border border-border rounded-lg overflow-hidden">
         <div className="p-4 border-b border-border space-y-2">
           <div className="flex items-center gap-4">
