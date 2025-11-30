@@ -73,6 +73,8 @@ services:
       dockerfile: Dockerfile
     container_name: generator
     restart: always
+    stdin_open: true 
+    tty: true 
     depends_on:
       - mosquitto
     environment:

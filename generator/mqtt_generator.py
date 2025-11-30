@@ -10,7 +10,6 @@ from datetime import datetime, timezone
 from typing import List, Dict, Any
 from eth_account import Account
 
-
 import paho.mqtt.client as mqtt
 
 TOPIC = "sensors/computer" 
@@ -22,6 +21,8 @@ DEFAULT_SENSOR_TYPES = [
     {"type": "gpu_temp", "unit": "°C", "min": 30.0, "max": 95.0},
 ]
 
+GLOBAL_SENSOR_ADDRESSES = []
+
 def make_default_sensors(group_count=4, instances_per_group=4) -> List[Dict[str,Any]]:
     sensors = []
     idx = 1
@@ -30,9 +31,10 @@ def make_default_sensors(group_count=4, instances_per_group=4) -> List[Dict[str,
         st = DEFAULT_SENSOR_TYPES[g % len(DEFAULT_SENSOR_TYPES)]
         for i in range(instances_per_group):
             sensor_id = f"{st['type'][:3].upper()}-{idx:02d}"
-            rate = random.choice([6, 10, 15, 30])
+            rate = random.choice([2, 5, 7, 10])
             # Generate a unique Ethereum address
             eth_address = Account.create().address
+            GLOBAL_SENSOR_ADDRESSES.append(eth_address)
             sensors.append({
                 "sensor_id": sensor_id,
                 "sensor_type": st["type"],
@@ -103,7 +105,10 @@ class SensorSimulator:
             "sensorAddress": sensor["eth_address"]
         }
 
-    async def run_sensor_loop(self, sensor: Dict[str,Any], stop_event: asyncio.Event):
+    async def run_sensor_loop(self, sensor: Dict[str,Any], stop_event: asyncio.Event, start_event: asyncio.Event):
+        # Wait for start signal
+        await start_event.wait()
+        
         rate = float(sensor.get("rate_per_minute", 10.0))
         if rate <= 0:
             return
@@ -128,9 +133,18 @@ class SensorSimulator:
         self.mqtt.publish(self.topic, payload_str)
         print(f"[INJECT] {sensor['sensor_id']} -> {payload_str}")
 
-async def console_command_loop(sim: SensorSimulator, sensors_by_id: Dict[str, Dict[str,Any]], stop_event: asyncio.Event):
+async def console_command_loop(sim: SensorSimulator, sensors_by_id: Dict[str, Dict[str,Any]], stop_event: asyncio.Event, start_event: asyncio.Event):
     loop = asyncio.get_event_loop()
-    print("Konsola: wpisz 'inject <sensor_id> <value>' aby wysłać natychmiastową wartość, 'quit' aby zakończyć.")
+    print("\n" + "="*60)
+    print("MQTT Sensor Simulator")
+    print("="*60)
+    print("\nWpisz 'start' aby rozpocząć generowanie danych")
+    print("\nDostępne komendy:")
+    print("  start                       - rozpocznij generowanie")
+    print("  inject <sensor_id> <value>  - wyślij natychmiastową wartość")
+    print("  quit                        - zakończ program")
+    print("="*60 + "\n")
+    
     while not stop_event.is_set():
         line = await loop.run_in_executor(None, sys.stdin.readline)
         if not line:
@@ -139,8 +153,19 @@ async def console_command_loop(sim: SensorSimulator, sensors_by_id: Dict[str, Di
         line = line.strip()
         if not line:
             continue
+        
         parts = line.split()
-        if parts[0].lower() == "quit":
+        if not parts:
+            continue
+            
+        if parts[0].lower() == "start" and not start_event.is_set():
+            start_event.set()
+            print("\n[START] Rozpoczynam generowanie danych ze wszystkich sensorów...\n")
+            continue
+        elif parts[0].lower() == "start" and start_event.is_set():
+            print("Generowanie już trwa!")
+            continue
+        elif parts[0].lower() == "quit":
             stop_event.set()
             break
         elif parts[0].lower() == "inject" and len(parts) >= 3:
@@ -156,35 +181,32 @@ async def console_command_loop(sim: SensorSimulator, sensors_by_id: Dict[str, Di
                 continue
             sim.inject_value_now(sensor, val)
         else:
-            print("Nieznana komenda. Dostępne: inject <sensor_id> <value>, quit")
+            print("Nieznana komenda. Dostępne: start, inject <sensor_id> <value>, quit")
 
-async def run_all(sensors: List[Dict[str,Any]], mqtt_host: str, mqtt_port: int, one_shot: Dict[str,Any] = None):
+async def run_all(sensors: List[Dict[str,Any]], mqtt_host: str, mqtt_port: int):
     mqtt_pub = MqttPublisher(mqtt_host, mqtt_port)
     await asyncio.sleep(0.5)
     sim = SensorSimulator(mqtt_pub)
     stop_event = asyncio.Event()
+    start_event = asyncio.Event()
     sensors_by_id = {s["sensor_id"]: s for s in sensors}
     tasks = []
+    
+    # Print sensor list
+    print("\nSkonfigurowane sensory:")
     for s in sensors:
-        tasks.append(asyncio.create_task(sim.run_sensor_loop(s, stop_event)))
-    tasks.append(asyncio.create_task(console_command_loop(sim, sensors_by_id, stop_event)))
-
-    if one_shot:
-        sid = one_shot.get("sensor_id")
-        val = one_shot.get("value")
-        sensor = sensors_by_id.get(sid)
-        if sensor:
-            sim.inject_value_now(sensor, val)
-        else:
-            print(f"[ONE-SHOT] Nie znaleziono sensora {sid}")
-        stop_event.set()
+        print(f"  {s['sensor_id']}: {s['sensor_type']} ({s['unit']})")
+    
+    for s in sensors:
+        tasks.append(asyncio.create_task(sim.run_sensor_loop(s, stop_event, start_event)))
+    tasks.append(asyncio.create_task(console_command_loop(sim, sensors_by_id, stop_event, start_event)))
 
     loop = asyncio.get_event_loop()
     def _signal_handler():
-        print("SIG -> stopping...")
+        print("\n[SIGNAL] Zatrzymywanie...")
         stop_event.set()
     try:
-        loop.add_signal_handler(2, _signal_handler)  # SIGINT
+        loop.add_signal_handler(2, _signal_handler) 
     except Exception:
         pass
 
@@ -193,34 +215,21 @@ async def run_all(sensors: List[Dict[str,Any]], mqtt_host: str, mqtt_port: int, 
     await asyncio.sleep(0.2)
     mqtt_pub.stop()
 
-def load_config(path: str) -> List[Dict[str,Any]]:
-    with open(path, "r", encoding="utf-8") as f:
-        data = json.load(f)
-    return data
-
 def parse_args():
     p = argparse.ArgumentParser(description="MQTT Sensor Data Generator - computer sensors")
-    p.add_argument("--config", "-c", help="Ścieżka do pliku JSON z listą sensorów")
     p.add_argument("--broker", "-b", default="localhost", help="Adres brokera MQTT")
     p.add_argument("--port", "-p", default=1883, type=int, help="Port brokera MQTT")
-    p.add_argument("--one-shot", nargs=2, metavar=('SENSOR_ID','VALUE'),
-                   help="Wyślij jednorazowo wartość i zakończ, np. --one-shot CPU-01 23.5")
     return p.parse_args()
 
 def main():
     args = parse_args()
-    # if args.config:
-    #     sensors = load_config(args.config)
-    # else:
     sensors = make_default_sensors()
     print("[INFO] Używam domyślnej konfiguracji 16 sensorów.")
-    one_shot = None
-    if args.one_shot:
-        one_shot = {"sensor_id": args.one_shot[0], "value": float(args.one_shot[1])}
+
     try:
-        asyncio.run(run_all(sensors, args.broker, args.port, one_shot=one_shot))
+        asyncio.run(run_all(sensors, args.broker, args.port))
     except KeyboardInterrupt:
-        print("Zatrzymano (KeyboardInterrupt).")
+        print("\n[STOP] Zatrzymano (KeyboardInterrupt).")
 
 if __name__ == "__main__":
     main()

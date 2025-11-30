@@ -16,6 +16,15 @@ const Wallet = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
 
+  const [sensorList, setSensorList] = useState<string[]>([]);
+
+  useEffect(() => {
+    fetch(`${API_BASE_URL}/api/sensors`)
+      .then(r => r.json())
+      .then(setSensorList)
+      .catch(console.error);
+  }, []);
+
   const API_BASE_URL = import.meta.env.VITE_API_URL || '';
 
   const fetchBalance = async (address: string) => {
@@ -29,23 +38,20 @@ const Wallet = () => {
 
     try {
       const response = await fetch(`${API_BASE_URL}/api/SensorData/${address}/balance`);
-      
+
       if (!response.ok) {
         throw new Error(`Błąd HTTP: ${response.status}`);
       }
 
       const data: SensorBalance = await response.json();
-      
-      // Sprawdź czy adres już istnieje w liście
+
       const existingIndex = balances.findIndex(b => b.sensorAddress === data.sensorAddress);
-      
+
       if (existingIndex >= 0) {
-        // Aktualizuj istniejący
         const newBalances = [...balances];
         newBalances[existingIndex] = data;
         setBalances(newBalances);
       } else {
-        // Dodaj nowy
         setBalances([...balances, data]);
       }
 
@@ -62,14 +68,14 @@ const Wallet = () => {
     setIsLoading(true);
     try {
       const response = await fetch(`${API_BASE_URL}/api/SensorData/${address}/balance`);
-      
+
       if (!response.ok) {
         throw new Error(`Błąd HTTP: ${response.status}`);
       }
 
       const data: SensorBalance = await response.json();
-      
-      const newBalances = balances.map(b => 
+
+      const newBalances = balances.map(b =>
         b.sensorAddress === address ? data : b
       );
       setBalances(newBalances);
@@ -112,16 +118,21 @@ const Wallet = () => {
         </CardHeader>
         <CardContent>
           <div className="flex gap-2">
-            <Input
-              type="text"
-              placeholder="Wprowadź adres czujnika (np. 0x123...)"
+            <select
               value={sensorAddress}
               onChange={(e) => setSensorAddress(e.target.value)}
-              onKeyPress={handleKeyPress}
               disabled={isLoading}
-              className="flex-1"
-            />
-            <Button 
+              className="flex-1 border rounded p-2 bg-background"
+            >
+              <option value="">Wybierz czujnik...</option>
+
+              {sensorList.map((addr) => (
+                <option key={addr} value={addr}>
+                  {addr}
+                </option>
+              ))}
+            </select>
+            <Button
               onClick={() => fetchBalance(sensorAddress)}
               disabled={isLoading || !sensorAddress.trim()}
             >
