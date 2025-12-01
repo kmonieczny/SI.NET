@@ -49,6 +49,28 @@ const Dashboard = () => {
     const [recentReadings, setRecentReadings] = useState<RecentReadingsMap>({} as RecentReadingsMap);
     const [status, setStatus] = useState<'LOADING' | 'CONNECTED' | 'ERROR'>('LOADING');
 
+useEffect(() => {
+    const saved = localStorage.getItem('recentReadings');
+    if (!saved) return;
+
+    try {
+        const parsed = JSON.parse(saved) as Record<string, SensorReading[]>;
+        const withDates: RecentReadingsMap = Object.fromEntries(
+            Object.entries(parsed).map(([type, arr]) => [
+                type as SensorType,
+                arr.map(r => ({
+                    ...r,
+                    timestamp: new Date(r.timestamp), 
+                })),
+            ])
+        ) as RecentReadingsMap;
+
+        setRecentReadings(withDates);
+    } catch (e) {
+        console.error('Błąd odczytu recentReadings z localStorage:', e);
+    }
+}, []);
+
     useEffect(() => {
         const MQTT_BROKER_URL = 'ws://localhost:9001'; 
         const TOPIC = 'sensors/client/#';
@@ -71,17 +93,27 @@ const Dashboard = () => {
                     console.warn('Odrzucono niepoprawne dane MQTT:', rawData);
                     return;
                 }
-                setRecentReadings(prevReadings => {
-                    const type = newReading.sensorType;
-                    const existingReadings = prevReadings[type] || [];
-                    const updatedReadings = [newReading, ...existingReadings]
-                        .sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime())
-                        .slice(0, 100);
-                    return {
-                        ...prevReadings,
-                        [type]: updatedReadings,
-                    };
-                });
+               setRecentReadings(prevReadings => {
+  const type = newReading.sensorType;
+  const existingReadings = prevReadings[type] || [];
+  const updatedReadings = [newReading, ...existingReadings]
+    .sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime())
+    .slice(0, 100);
+
+  const next = {
+    ...prevReadings,
+    [type]: updatedReadings,
+  };
+
+  try {
+    localStorage.setItem('recentReadings', JSON.stringify(next));
+  } catch (e) {
+    console.error('Błąd zapisu recentReadings do localStorage:', e);
+  }
+
+  return next;
+});
+
             } catch (e) {
                 console.error('Błąd parsowania payloadu MQTT:', e, message.toString());
             }
