@@ -12,6 +12,31 @@ from eth_account import Account
 
 import paho.mqtt.client as mqtt
 
+import requests
+
+API_URL = "http://webapi:8080/api/SensorData/addresses"
+
+def send_sensor_addresses_to_api(sensors: List[Dict[str,Any]], api_url: str = API_URL):
+    """Wysyła listę adresów sensorów do API"""
+    addresses = [
+        {
+            "sensorId": sensor["sensor_id"],
+            "ethAddress": sensor["eth_address"]
+        }
+        for sensor in sensors
+    ]
+    
+    try:
+        response = requests.post(api_url, json=addresses, headers={"Content-Type": "application/json"})
+        if response.status_code == 200:
+            print(f"[API] Pomyślnie wysłano {len(addresses)} adresów sensorów do API")
+            print(f"[API] Odpowiedź: {response.json()}")
+        else:
+            print(f"[API] Błąd podczas wysyłania adresów: {response.status_code}")
+            print(f"[API] {response.text}")
+    except Exception as e:
+        print(f"[API] Nie udało się wysłać adresów do API: {e}")
+
 TOPIC = "sensors/computer" 
 
 DEFAULT_SENSOR_TYPES = [
@@ -226,7 +251,8 @@ def main():
     args = parse_args()
     sensors = make_default_sensors()
     print("[INFO] Używam domyślnej konfiguracji 16 sensorów.")
-
+    time.sleep(10)
+    send_sensor_addresses_to_api(sensors)
     try:
         asyncio.run(run_all(sensors, args.broker, args.port))
     except KeyboardInterrupt:
