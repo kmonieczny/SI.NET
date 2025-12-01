@@ -89,18 +89,22 @@ public class MongoDbService
             {
                 if (filterDto.DateFrom.HasValue && filterDto.DateTo.HasValue)
                 {
+                    var dateFrom = filterDto.DateFrom.Value.Date.ToUniversalTime();
+                    var dateTo = filterDto.DateTo.Value.Date.AddDays(1).AddMilliseconds(-1).ToUniversalTime();
                     filters.Add(filterBuilder.And(
-                        filterBuilder.Gte(x => x.Timestamp, filterDto.DateFrom.Value.ToUniversalTime()),
-                        filterBuilder.Lte(x => x.Timestamp, filterDto.DateTo.Value.ToUniversalTime())
+                        filterBuilder.Gte(x => x.Timestamp, dateFrom),
+                        filterBuilder.Lte(x => x.Timestamp, dateTo)
                     ));
                 }
                 else if (filterDto.DateFrom.HasValue)
                 {
-                    filters.Add(filterBuilder.Gte(x => x.Timestamp, filterDto.DateFrom.Value.ToUniversalTime()));
+                    var dateFrom = filterDto.DateFrom.Value.Date.ToUniversalTime();
+                    filters.Add(filterBuilder.Gte(x => x.Timestamp, dateFrom));
                 }
                 else if (filterDto.DateTo.HasValue)
                 {
-                    filters.Add(filterBuilder.Lte(x => x.Timestamp, filterDto.DateTo.Value.ToUniversalTime()));
+                    var dateTo = filterDto.DateTo.Value.Date.AddDays(1).AddMilliseconds(-1).ToUniversalTime();
+                    filters.Add(filterBuilder.Lte(x => x.Timestamp, dateTo));
                 }
             }
 
