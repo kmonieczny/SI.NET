@@ -93,9 +93,15 @@ useEffect(() => {
                     console.warn('Odrzucono niepoprawne dane MQTT:', rawData);
                     return;
                 }
-               setRecentReadings(prevReadings => {
+             setRecentReadings(prevReadings => {
   const type = newReading.sensorType;
   const existingReadings = prevReadings[type] || [];
+
+  const alreadyExists = existingReadings.some(r => r.id === newReading.id);
+  if (alreadyExists) {
+    return prevReadings;
+  }
+
   const updatedReadings = [newReading, ...existingReadings]
     .sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime())
     .slice(0, 100);
@@ -113,6 +119,7 @@ useEffect(() => {
 
   return next;
 });
+
 
             } catch (e) {
                 console.error('Błąd parsowania payloadu MQTT:', e, message.toString());
