@@ -37,24 +37,24 @@ const Charts = () => {
     }
   }, [filterType, data, filterInstance, setFilterInstance]);
 
-    useEffect(() => {
+  useEffect(() => {
     if (dataWindowStart + windowSize >= data.length - 1) {
       setDataWindowStart(Math.max(0, data.length - windowSize));
     }
   }, [data]);
 
-const chartData = useMemo(() => {
-  const filtered = data.slice(dataWindowStart, dataWindowStart + windowSize);
+  const chartData = useMemo(() => {
+    const filtered = data.slice(dataWindowStart, dataWindowStart + windowSize);
 
-  const grouped = filtered.reduce((acc, reading) => {
-    const timeKey = formatDate(reading.timestamp, 'HH:mm:ss');
-    if (!acc[timeKey]) acc[timeKey] = { time: timeKey };
-    acc[timeKey][reading.sensorInstance] = reading.value;
-    return acc;
-  }, {} as Record<string, any>);
+    const grouped = filtered.reduce((acc, reading) => {
+      const timeKey = formatDate(reading.timestamp, 'HH:mm:ss');
+      if (!acc[timeKey]) acc[timeKey] = { time: timeKey };
+      acc[timeKey][reading.sensorInstance] = reading.value;
+      return acc;
+    }, {} as Record<string, any>);
 
-  return Object.values(grouped);
-}, [data, dataWindowStart]);
+    return Object.values(grouped);
+  }, [data, dataWindowStart]);
 
   
   const instances = useMemo(() => {
@@ -192,16 +192,16 @@ const chartData = useMemo(() => {
               </ResponsiveContainer>
               {data.length > windowSize && (
                 <div className="mt-4 flex items-center gap-2">
-                  <span>Starsze dane</span>
+                  <span className="text-sm text-muted-foreground">Starsze ←</span>
                   <input
                     type="range"
                     min={0}
                     max={data.length - windowSize}
-                    value={dataWindowStart}
-                    onChange={(e) => setDataWindowStart(Number(e.target.value))}
+                    value={data.length - windowSize - dataWindowStart}
+                    onChange={(e) => setDataWindowStart(data.length - windowSize - Number(e.target.value))}
                     className="flex-1"
                   />
-                  <span>Nowsze dane</span>
+                  <span className="text-sm text-muted-foreground">→ Nowsze</span>
                 </div>
               )}
             </CardContent>
